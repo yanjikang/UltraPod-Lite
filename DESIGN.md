@@ -1,0 +1,191 @@
+# UltraPod-Lite 跨三端复古随身听项目设计文档
+
+> **定位**：复刻经典 iPod Classic（Click Wheel）交互与 UltraPod 视觉风格，做深度功能减法，专注于纯粹听歌与语音备忘录的跨平台软件及开源硬件方案。
+> **目标平台**：iOS / Android / Linux 嵌入式开发板（三端统一 UI）
+
+---
+
+## 1. 产品设计（经典 iPod 优先）
+
+### 1.1 功能范围（MVP）
+- **保留核心音乐能力**
+  - Click Wheel 极坐标滑动手势 + 线性马达触觉反馈（Haptics）
+  - 多音源独立管理（各自维护曲库、歌单、收藏、队列与断点进度，互不混杂）：
+    1. **本地文件**（MP3 / FLAC / M4A / WAV / OGG，支持 ID3/Vorbis 标签与内嵌封面解析）
+    2. **OpenSubsonic / Subsonic**（Navidrome、Gonic 等自建服务器，支持流式播放与离线缓存）
+    3. **Spotify**（移动端 App Remote / Web Playback；Linux 端通过 `librespot` 实现 Spotify Connect + Web API 浏览）
+    4. **Apple Music**（iOS 原生 MusicKit；Android MusicKit SDK；Linux 端通过 AirPlay 2 接收投屏）
+    5. **开放曲库**（SoundCloud / Jamendo / Internet Archive）
+  - **Album Flow / Cover Flow**：3D 透视专辑封面翻动浏览
+  - **完整播放控制**：播放队列编辑、收藏、进度条快进快退、LRC 歌词同步、4 种播放模式（顺序 / 单曲循环 / 列表循环 / 随机）、睡眠定时、倍速播放（0.1x–2.0x）
+- **保留扩展工具**
+  - **语音备忘录（Voice Memos）**：快速录音、列表回放、本地保存（M4A/WAV），支持开发板外接麦克风
+- **皮肤与主题引擎**
+  - **预装 2 套基础皮肤**：UltraPod 风格「曜石黑（Obsidian Black）」「经典白（Classic White）」
+  - **自定义皮肤**：通过标准 `skin.json` + 资源包动态加载，支持机身材质、屏幕配色、字体、转盘纹理与图标自定义
+- **已裁剪项**
+  - 便签、相机、电子书、日历、健身记录、小游戏、桌面小组件、手表伴侣端
+
+### 1.2 经典 iPod 菜单层级（模式一）
+
+```text
+主菜单 (Main Menu)
+├── 音乐 (Music)  ──────────────> [当前激活音源的曲库视图]
+│   ├── 播放列表 (Playlists)      (右上角/状态栏指示当前音源: 本地 / Navidrome / Spotify / ...)
+│   ├── 艺术家 (Artists)
+│   ├── 专辑 (Albums)
+│   ├── 歌曲 (Songs)
+│   ├── 文件夹 (Folders)          [仅本地/部分支持]
+│   └── 切换音源 (Switch Source)  ──> 本地 / Subsonic / Spotify / Apple Music / SoundCloud / Jamendo / Archive
+├── Album Flow                  ──> 横向 3D 专辑封面流（支持搜索过滤）
+├── 语音备忘录 (Voice Memos)
+│   ├── 开始新录音
+│   └── 录音列表 (按时间倒序回放/删除)
+├── 正在播放 (Now Playing)      ──> 封面 / 进度 / 歌词 / 队列 / 倍速
+└── 设置 (Settings)
+    ├── 音源账号与服务器配置 (Navidrome / Spotify / Apple Music / ...)
+    ├── 皮肤与外观 (默认黑 / 默认白 / 导入自定义皮肤)
+    ├── 播放设置 (睡眠定时 / 淡入淡出 / 音频输出设备)
+    ├── 触觉与转盘灵敏度 (Haptics 开关 / 滚动阻尼)
+    └── 关于与硬件信息 (电量 / 存储 / 网络状态)
+```
+
+> **交互约定**：
+> - 上半屏为经典分屏（或全屏 Cover Flow / 正在播放），**右半屏预览**：在主菜单或一级列表停留时，右侧动态预览封面图或设备状态。
+> - 移动端下半屏渲染虚拟 Click Wheel；**Linux 开发板端支持「无虚拟转盘的全屏模式」**（因为硬件本身带有物理电容触摸圆环）。
+
+---
+
+## 2. 跨三端软件架构（Route A）
+
+采用 **「Flutter 统一 UI 层 + 平台音频/硬件适配层」** 架构：
+
+```text
++-------------------------------------------------------------------+
+|                   Flutter UI & 状态管理层 (Dart)                   |
+|  - 经典 iPod 导航栈与菜单状态机                                    |
+|  - 自定义皮肤引擎 (skin.json 解析 & 动态主题渲染)                   |
+|  - Cover Flow 3D 视图 / 虚拟 Click Wheel 手势组件                  |
+|  - 统一抽象接口: AudioSourceAdapter / PlayerEngine / VoiceRecorder |
++----------------------------------+--------------------------------+
+                                   |
+         +-------------------------+-------------------------+
+         v                                                   v
++-----------------------------+               +-----------------------------+
+|    移动端适配层 (iOS/Android) |               |   Linux 开发板适配层 (eLinux) |
+| - just_audio + audio_service|               | - Flutter-elinux (Wayland)  |
+| - MusicKit (iOS/Android)    |               | - Rust Audio Daemon (IPC)   |
+| - Spotify App Remote SDK    |               |   ├─ symphonia (本地解码)   |
+| - record (原生录音)          |               |   ├─ librespot (Spotify)    |
+| - HapticFeedback (系统马达)  |               |   ├─ shairport-sync(AirPlay)|
++-----------------------------+               |   └─ ALSA/PipeWire 录音     |
+                                              | - Linux evdev 输入映射       |
+                                              +-----------------------------+
+```
+
+### 2.1 统一音源抽象接口 (`AudioSourceAdapter`)
+为了避免在 UI 层出现大量 `if (source == spotify)` 判断，所有音源实现统一契约：
+- `getCapabilities()`：声明该音源是否支持搜索、歌词、离线缓存、倍速、文件夹浏览、独立控制（例如开发板上的 Apple Music 仅作为 AirPlay 接收端，只展示“正在接收投屏”状态页面）。
+- `fetchPlaylists() / fetchArtists() / fetchAlbums() / fetchTracks()`：分页拉取标准 `TrackModel` / `AlbumModel`。
+- `playTrack(track, queue)` / `pause()` / `seek()` / `setSpeed()`：调度底层播放器执行播放。
+
+---
+
+## 3. 自定义皮肤规范（`skin.json` 草案）
+
+每个皮肤为一个独立文件夹或 `.upskin`（ZIP 压缩包），内部结构如下：
+
+```text
+obsidian_black/
+├── skin.json          # 皮肤元数据与样式配置
+├── assets/
+│   ├── chassis_bg.png # 机身外壳纹理（支持 9-patch 或平铺）
+│   ├── wheel_bg.png   # 转盘底图（可选）
+│   └── font.ttf       # 自定义像素/经典无衬线字体（可选）
+```
+
+`skin.json` 核心字段示例：
+```json
+{
+  "id": "ultrapod-obsidian-black",
+  "name": "曜石黑 (Obsidian Black)",
+  "version": "1.0.0",
+  "author": "Builtin",
+  "layout": {
+    "hardwareModeHideWheel": true,
+    "screenCornerRadius": 12
+  },
+  "colors": {
+    "chassis": "#1A1A1C",
+    "screenBg": "#111214",
+    "primaryText": "#F5F5F7",
+    "secondaryText": "#8E8E93",
+    "highlightBg": "#0A84FF",
+    "highlightText": "#FFFFFF",
+    "wheelSurface": "#2C2C2E",
+    "wheelCenter": "#1A1A1C",
+    "wheelIcon": "#AEAEB2",
+    "accent": "#0A84FF"
+  },
+  "typography": {
+    "fontFamily": "ClassicSans",
+    "titleSize": 16,
+    "itemSize": 14
+  }
+}
+```
+
+---
+
+## 4. Linux 开发板硬件与输入设计
+
+### 4.1 主控与屏幕选型（兼顾成本与 `flutter-elinux` 流畅度）
+- **主控选型（锁定 RK3566 2GB+ 平台，整机 DIY 成本约 ¥280–360）**：
+  - **瑞芯微 RK3566（如立创·泰山派 / Radxa Zero 3W，2GB RAM 起步）**：四核 Cortex-A55 + **Mali-G52 2EE GPU**（支持 OpenGL ES 3.2 / Vulkan 1.1），可稳跑 60fps Flutter UI（Cover Flow 3D 动效）与 Rust 音频后台（`librespot` + `shairport-sync`）。不建议 512MB 内存板卡（如 Pi Zero 2W），易 OOM 与掉帧。
+- **屏幕**：2.8 寸 ~ 3.5 寸 4:3 或 1:1 IPS 屏（如 640×480 或 480×480，MIPI DSI 接口），配合纯黑/纯白面板还原实体 iPod 质感。
+- **音频与录音**：I2S 音频编解码芯片 **WM8960** 或 **ES8388**（兼顾高音质 3.5mm 耳放输出与 Voice Memos 硬件麦克风输入）。
+
+### 4.2 电容触摸圆环方案（仅复用 Tangara 开源圆环设计）
+主控与系统完全采用上述 RK3566 + Flutter-elinux，输入硬件仅借鉴/复用 **Tangara 开源项目的 Click Wheel 前面板子系统**（子板 BOM 成本约 ¥35–50）：
+
+1. **电容圆环与触摸芯片（AT42QT2120）**：
+   - 采用 **Microchip AT42QT2120**（I2C 地址 `0x1C` + `INT` 中断线），直接挂载到 RK3566 的 I2C 总线，无需额外单片机中转。
+   - 电极布局复用 Tangara 方案：`KEY0/1/2` 组成 3 组交错环形铜箔电极（芯片内置 QTouchADC 滚轮模式直接插值输出 0–255 角度），`KEY3` 为中心确认键，`KEY4` 为外圈 Guard 防手掌误触通道；可选背面叠加 5 颗贴片锅仔片微动保留物理按压手感。
+2. **触觉反馈（DRV2605L + LRA 线性马达）**：
+   - 共用同一组 I2C 总线挂载 TI **DRV2605L**（地址 `0x5A`）驱动一颗 LRA 线性马达。每转过设定角度（如 15°）即触发内置清脆“咔哒”波形，模拟物理机械阻尼。
+3. **标准 Linux 输入解耦（`evdev` / `uinput`）**：
+   - `wheel-driver` 守护进程监听 `INT` 中断并读取 `AT42QT2120` 增量，通过内核 `/dev/uinput` 注入标准 **`REL_WHEEL`** 与 **`KEY_ESC` / `KEY_ENTER` / `KEY_PLAYPAUSE` / `KEY_NEXTSONG` / `KEY_PREVIOUSSONG`** 事件。
+   - **好处**：Flutter UI 层完全无感知硬件差异，PC 开发阶段直接用**鼠标滚轮 + 键盘**即可 1:1 模拟开发板操作。
+
+---
+
+## 5. 建议的仓库目录结构
+
+```text
+d:\音乐软件\
+├── DESIGN.md                  # 本文档
+├── app/                       # Flutter 三端统一前端应用 (iOS / Android / eLinux)
+│   ├── lib/
+│   │   ├── core/              # 导航状态机、音频抽象层、皮肤引擎
+│   │   ├── sources/           # 本地 / Subsonic / Spotify / AppleMusic / 开放曲库适配器
+│   │   ├── features/          # 主菜单 / Album Flow / 正在播放 / 语音备忘录 / 设置
+│   │   └── widgets/           # ClickWheel 组件 / CoverFlow 组件
+│   └── assets/skins/          # 预装 黑/白 两套 UltraPod 风格皮肤
+├── hardware-daemon/           # Linux 开发板专用后台服务 (Rust)
+│   ├── audio-engine/          # symphonia + librespot + shairport-sync 封装 + IPC
+│   └── wheel-driver/          # 电容触摸圆环 I2C 读取 -> evdev 映射 + DRV2605L 震动
+└── hardware-pcb/              # (预留) 电容触摸圆环 PCB 原理图与封装设计
+```
+
+---
+
+## 6. 建议的推进路线（Phase 1 → Phase 4）
+
+1. **Phase 1：Flutter 核心骨架 + 皮肤引擎 + 本地播放（PC/手机先跑通）**
+   - 搭建项目，完成 Click Wheel 虚拟转盘 + 键盘/滚轮映射、黑白两套皮肤、经典菜单栈、本地音乐播放与语音备忘录。
+2. **Phase 2：开放网络音源接入**
+   - 接入 **OpenSubsonic (Navidrome)**、**SoundCloud / Jamendo / Internet Archive**、**Album Flow** 与歌词。
+3. **Phase 3：商业平台适配**
+   - 移动端接入 **Apple Music (MusicKit)** 与 **Spotify (App Remote)**。
+4. **Phase 4：Linux 开发板联调**
+   - 在目标 Linux 开发板上部署 `flutter-elinux` + Rust 音频/硬件守护进程（`librespot` + `shairport-sync` + 电容触摸圆环 `evdev` 驱动）。
