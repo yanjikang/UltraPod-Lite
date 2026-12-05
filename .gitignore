@@ -1,0 +1,51 @@
+# OS & IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Secrets & Env
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.mobileprovision
+
+# Flutter / Dart
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/build/
+app/.pub-cache/
+app/.pub/
+app/ios/Pods/
+app/ios/.symlinks/
+app/ios/Flutter/Flutter.framework
+app/ios/Flutter/Flutter.podspec
+app/ios/Flutter/ephemeral/
+app/android/.gradle/
+app/android/local.properties
+app/android/app/debug/
+app/android/app/profile/
+app/android/app/release/
+*.iml
+
+# Rust (hardware-daemon)
+hardware-daemon/target/
+**/*.rs.bk
+
+# Hardware / PCB temp
+hardware-pcb/*-backups/
+hardware-pcb/*.bak
+hardware-pcb/fp-info-cache
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
