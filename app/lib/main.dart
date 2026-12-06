@@ -1,0 +1,269 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'core/input/pod_input_bus.dart';
+import 'core/navigation/pod_state.dart';
+import 'core/skin/skin_model.dart';
+import 'widgets/click_wheel.dart';
+import 'widgets/pod_screen.dart';
+
+void main() {
+  runApp(const UltraPodLiteApp());
+}
+
+class UltraPodLiteApp extends StatefulWidget {
+  const UltraPodLiteApp({super.key});
+
+  @override
+  State<UltraPodLiteApp> createState() => _UltraPodLiteAppState();
+}
+
+class _UltraPodLiteAppState extends State<UltraPodLiteApp> {
+  final PodInputBus _inputBus = PodInputBus();
+  final SkinController _skinController = SkinController();
+  late final PodController _podController;
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _podController = PodController(
+      inputBus: _inputBus,
+      skinController: _skinController,
+    );
+    _skinController.loadBuiltinSkins();
+  }
+
+  @override
+  void dispose() {
+    _podController.dispose();
+    _skinController.dispose();
+    _inputBus.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _onKeyEvent(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _inputBus.emit(PodInputAction.scrollNext);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _inputBus.emit(PodInputAction.scrollPrev);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) {
+      _inputBus.emit(PodInputAction.select);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.backspace) {
+      _inputBus.emit(PodInputAction.menu);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.space) {
+      _inputBus.emit(PodInputAction.playPause);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _inputBus.emit(PodInputAction.nextTrack);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _inputBus.emit(PodInputAction.prevTrack);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'UltraPod-Lite Web Preview',
+      debugShowCheckedModeBanner: false,
+      home: AnimatedBuilder(
+        animation: Listenable.merge([_skinController, _podController]),
+        builder: (context, _) {
+          final skin = _skinController.current;
+          final hideWheel =
+              _skinController.hardwareFullScreenMode || skin.hardwareModeHideWheel;
+
+          return Scaffold(
+            backgroundColor: const Color(0xFF0A0B0E),
+            body: Focus(
+              focusNode: _focusNode,
+              autofocus: true,
+              onKeyEvent: _onKeyEvent,
+              child: Listener(
+                onPointerSignal: (signal) {
+                  if (signal is PointerScrollEvent) {
+                    if (signal.scrollDelta.dy > 0) {
+                      _inputBus.emit(PodInputAction.scrollNext);
+                    } else if (signal.scrollDelta.dy < 0) {
+                      _inputBus.emit(PodInputAction.scrollPrev);
+                    }
+                  }
+                },
+                child: SafeArea(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _PodChassis(
+                            skin: skin,
+                            hideWheel: hideWheel,
+                            podController: _podController,
+                            inputBus: _inputBus,
+                          ),
+                          const SizedBox(height: 18),
+                          _PreviewToolbar(
+                            skinController: _skinController,
+                            skin: skin,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PodChassis extends StatelessWidget {
+  final SkinModel skin;
+  final bool hideWheel;
+  final PodController podController;
+  final PodInputBus inputBus;
+
+  const _PodChassis({
+    required this.skin,
+    required this.hideWheel,
+    required this.podController,
+    required this.inputBus,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final screenHeight = hideWheel ? 280.0 : 212.0;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      width: 318,
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 22),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(32),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [skin.chassisHighlight, skin.chassis],
+        ),
+        border: Border.all(color: skin.chassisBorder, width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.55),
+            blurRadius: 34,
+            offset: const Offset(0, 18),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: screenHeight,
+            width: double.infinity,
+            child: PodScreen(skin: skin, controller: podController),
+          ),
+          if (!hideWheel) ...[
+            const SizedBox(height: 24),
+            ClickWheel(skin: skin, inputBus: inputBus, size: 214),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 网页端调试快捷栏（方便快速切换黑白皮肤与开发板全屏模式）
+class _PreviewToolbar extends StatelessWidget {
+  final SkinController skinController;
+  final SkinModel skin;
+
+  const _PreviewToolbar({
+    required this.skinController,
+    required this.skin,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 520),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF17191E),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF2B2E36)),
+      ),
+      child: Column(
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              ...List.generate(skinController.skins.length, (i) {
+                final s = skinController.skins[i];
+                final active = s.id == skin.id;
+                return OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: active ? Colors.white : Colors.white70,
+                    backgroundColor: active ? skin.accent : Colors.transparent,
+                    side: BorderSide(color: active ? skin.accent : Colors.white24),
+                  ),
+                  onPressed: () => skinController.selectSkin(i),
+                  child: Text(s.name, style: const TextStyle(fontSize: 12)),
+                );
+              }),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: skinController.hardwareFullScreenMode
+                      ? Colors.white
+                      : Colors.white70,
+                  backgroundColor: skinController.hardwareFullScreenMode
+                      ? skin.accent
+                      : Colors.transparent,
+                  side: BorderSide(
+                    color: skinController.hardwareFullScreenMode
+                        ? skin.accent
+                        : Colors.white24,
+                  ),
+                ),
+                onPressed: skinController.toggleHardwareMode,
+                child: Text(
+                  skinController.hardwareFullScreenMode
+                      ? '开发板全屏模式: 开'
+                      : '开发板全屏模式: 关',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '操作提示：鼠标按住转盘画圈滑动 / 鼠标滚轮上下滚动 / 键盘 ↑↓ 选歌 · Enter 确认 · Esc 返回 · Space 播放暂停',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white54, fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+}

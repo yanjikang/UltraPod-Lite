@@ -124,5 +124,6 @@
 
 | 完成时间 (Time) | 任务模块 (Scope) | Git Commit 记录 | 核心交付内容与修改文件 (Deliverables) | 状态 |
 | --- | --- | --- | --- | --- |
+| `2026-12-06 09:53` | 网页版交互原型 (`ui`) | `feat(ui): add web prototype with dual skins, Click Wheel and Album Flow` | 初始化 `app/` Flutter 工程，完成黑白双皮肤 `skin.json`、统一输入总线 `PodInputBus`、Click Wheel 拟物转盘、经典分屏菜单、3D Album Flow 及 Web 编译验证 | 已完成 |
 | `2026-12-06 02:49` | 项目规范与 Git 初始化 | `chore(root): add RULES.md, AGENTS.md, .gitignore and init git` | 引入 `RULES.md` 规范，完善项目级 `AGENTS.md`，配置 `.gitignore` 并初始化 Git 仓库 | 已完成 |
 | `2026-12-06 02:42` | 项目设计与开发计划 | `docs(root): add README.md, DESIGN.md and DEVELOPMENT_PLAN.md` | 完成 UltraPod-Lite 跨三端架构设计、RK3566 + Tangara 圆环选型与四阶段开发计划 | 已完成 |

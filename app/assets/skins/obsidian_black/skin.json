@@ -1,0 +1,34 @@
+{
+  "id": "ultrapod-obsidian-black",
+  "name": "曜石黑 (Obsidian Black)",
+  "version": "1.0.0",
+  "author": "UltraPod-Lite",
+  "layout": {
+    "hardwareModeHideWheel": false,
+    "screenCornerRadius": 10
+  },
+  "colors": {
+    "chassis": "#1A1A1D",
+    "chassisHighlight": "#2D2D32",
+    "chassisBorder": "#0D0D0F",
+    "screenBezel": "#0B0B0D",
+    "screenBg": "#111317",
+    "statusBarBg": "#1B1E24",
+    "primaryText": "#F5F5F7",
+    "secondaryText": "#8E8E93",
+    "highlightBg": "#0A84FF",
+    "highlightBgBottom": "#005EC4",
+    "highlightText": "#FFFFFF",
+    "divider": "#262930",
+    "wheelSurface": "#27272B",
+    "wheelInnerShadow": "#121214",
+    "wheelCenter": "#18181B",
+    "wheelIcon": "#B8B8BE",
+    "accent": "#0A84FF"
+  },
+  "typography": {
+    "fontFamily": "sans-serif",
+    "titleSize": 15,
+    "itemSize": 13
+  }
+}
