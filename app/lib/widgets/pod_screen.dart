@@ -127,6 +127,8 @@ class PodScreen extends StatelessWidget {
 
   Widget _buildBody() {
     switch (controller.currentPage) {
+      case PodPageType.mainMenu:
+        return _HomeCarouselView(skin: skin, controller: controller);
       case PodPageType.albumFlow:
         return _AlbumFlowView(skin: skin, controller: controller);
       case PodPageType.nowPlaying:
@@ -191,6 +193,337 @@ class _StatusBar extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// UltraPod 原版风格主页：复古竖纹背景 + 横向居中放大图标队列 + 底部悬浮「正在播放」胶囊条
+class _HomeCarouselView extends StatelessWidget {
+  final SkinModel skin;
+  final PodController controller;
+
+  const _HomeCarouselView({required this.skin, required this.controller});
+
+  static const List<_HomeAppMeta> _apps = [
+    _HomeAppMeta(
+      title: '音乐',
+      subtitle: '曲库与音源',
+      icon: Icons.music_note_rounded,
+      colorTop: Color(0xFFFF4D5A),
+      colorBottom: Color(0xFFC21833),
+    ),
+    _HomeAppMeta(
+      title: 'Album Flow',
+      subtitle: '3D 专辑封面流',
+      icon: Icons.amp_stories_rounded,
+      colorTop: Color(0xFF4F8BFF),
+      colorBottom: Color(0xFF1D4ED8),
+    ),
+    _HomeAppMeta(
+      title: '语音备忘录',
+      subtitle: 'Voice Memos',
+      icon: Icons.mic_rounded,
+      colorTop: Color(0xFFFF9F2E),
+      colorBottom: Color(0xFFD96B08),
+    ),
+    _HomeAppMeta(
+      title: '正在播放',
+      subtitle: 'Now Playing',
+      icon: Icons.graphic_eq_rounded,
+      colorTop: Color(0xFF2DD4BF),
+      colorBottom: Color(0xFF0F766E),
+    ),
+    _HomeAppMeta(
+      title: '设置',
+      subtitle: '皮肤与系统',
+      icon: Icons.settings_rounded,
+      colorTop: Color(0xFF8E8E98),
+      colorBottom: Color(0xFF52525B),
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final items = controller.currentItems();
+    final focusIdx = items.isEmpty
+        ? 0
+        : controller.selectedIndex.clamp(0, _apps.length - 1);
+    final focusedApp = _apps[focusIdx];
+    final album = controller.playingAlbum;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // 复古纵向细条纹背景壁纸
+        CustomPaint(
+          painter: _RetroStripeBgPainter(
+            baseColor: skin.screenBg,
+            stripeColor: skin.divider.withValues(alpha: 0.38),
+          ),
+        ),
+        Column(
+          children: [
+            // 中央横向大图标滚动队列
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return Stack(
+                    alignment: Alignment.center,
+                    children: List.generate(_apps.length, (i) {
+                      final delta = i - focusIdx;
+                      final absDelta = delta.abs();
+                      if (absDelta > 2) return const SizedBox.shrink();
+
+                      final offsetX = delta * 108.0;
+                      final scale = delta == 0 ? 1.0 : 0.66;
+                      final opacity = delta == 0 ? 1.0 : (absDelta == 1 ? 0.65 : 0.25);
+
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        transform: Matrix4.identity()
+                          ..translateByDouble(offsetX, delta == 0 ? -8.0 : 2.0, 0.0, 1.0)
+                          ..scaleByDouble(scale, scale, 1.0, 1.0),
+                        transformAlignment: Alignment.center,
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 200),
+                          opacity: opacity,
+                          child: _HomeAppTile(
+                            meta: _apps[i],
+                            isFocused: delta == 0,
+                          ),
+                        ),
+                      );
+                    }),
+                  );
+                },
+              ),
+            ),
+            // 当前焦点应用名称与副标题
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 160),
+              child: Column(
+                key: ValueKey('home-label-$focusIdx'),
+                children: [
+                  Text(
+                    focusedApp.title,
+                    style: TextStyle(
+                      color: skin.primaryText,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    focusIdx == 0
+                        ? '${controller.activeSource.label} · 中心键进入'
+                        : focusedApp.subtitle,
+                    style: TextStyle(
+                      color: skin.secondaryText,
+                      fontSize: 10.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            // 底部悬浮「正在播放」磨砂胶囊条
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: skin.statusBarBg.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: skin.divider, width: 0.9),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.18),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    _AlbumArtBox(album: album, size: 34),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            controller.playingTrackTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: skin.primaryText,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(2),
+                                  child: LinearProgressIndicator(
+                                    value: controller.progress,
+                                    minHeight: 3,
+                                    backgroundColor: skin.divider,
+                                    valueColor: AlwaysStoppedAnimation<Color>(skin.accent),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                album.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: skin.secondaryText,
+                                  fontSize: 9.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: skin.accent.withValues(alpha: 0.15),
+                      ),
+                      child: Icon(
+                        controller.isPlaying ? Icons.graphic_eq : Icons.pause,
+                        size: 15,
+                        color: skin.accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _HomeAppMeta {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color colorTop;
+  final Color colorBottom;
+
+  const _HomeAppMeta({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.colorTop,
+    required this.colorBottom,
+  });
+}
+
+class _HomeAppTile extends StatelessWidget {
+  final _HomeAppMeta meta;
+  final bool isFocused;
+
+  const _HomeAppTile({required this.meta, required this.isFocused});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 92,
+      height: 92,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [meta.colorTop, meta.colorBottom],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: isFocused ? 0.35 : 0.15),
+          width: 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: meta.colorBottom.withValues(alpha: isFocused ? 0.45 : 0.2),
+            blurRadius: isFocused ? 18 : 8,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // 顶部拟物高光反光层
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 44,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.white.withValues(alpha: 0.32),
+                    Colors.white.withValues(alpha: 0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Icon(
+            meta.icon,
+            size: 46,
+            color: Colors.white,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RetroStripeBgPainter extends CustomPainter {
+  final Color baseColor;
+  final Color stripeColor;
+
+  const _RetroStripeBgPainter({
+    required this.baseColor,
+    required this.stripeColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.width, size.height),
+      Paint()..color = baseColor,
+    );
+    final paint = Paint()
+      ..color = stripeColor
+      ..strokeWidth = 1.0;
+    for (double x = 0; x < size.width; x += 6) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RetroStripeBgPainter oldDelegate) {
+    return oldDelegate.baseColor != baseColor || oldDelegate.stripeColor != stripeColor;
   }
 }
 
