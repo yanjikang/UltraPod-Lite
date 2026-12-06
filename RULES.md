@@ -124,6 +124,7 @@
 
 | 完成时间 (Time) | 任务模块 (Scope) | Git Commit 记录 | 核心交付内容与修改文件 (Deliverables) | 状态 |
 | --- | --- | --- | --- | --- |
+| `2026-12-06 10:15` | 同步设计文档与开发计划 (`docs`) | `docs(plan): sync UltraPod carousel home and visual spec to DESIGN and DEVELOPMENT_PLAN` | 将 UltraPod 原版横向图标主页、Edge-to-Edge 比例、全幅波形播放页与动效规范写入 `DESIGN.md` 与 `docs/DEVELOPMENT_PLAN.md` | 已完成 |
 | `2026-12-06 10:11` | UltraPod 主页横向图标交互 (`ui`) | `feat(ui): redesign home screen to horizontal icon carousel` | 按 UltraPod 原版实拍重构主页为复古竖纹壁纸+横向居中放大图标队列+底部悬浮播放胶囊条，并更新测试 | 已完成 |
 | `2026-12-06 10:05` | 动效细节增强 (`ui`) | `feat(ui): add slide transitions, wheel glow and waveform animation` | 新增菜单左右推拉转场、NowPlaying 空间放大过渡、Click Wheel 跟手光晕及播放页波形呼吸律动 | 已完成 |
 | `2026-12-06 10:03` | UltraPod 原版视觉对齐 (`ui`) | `feat(ui): align layout and now-playing with original UltraPod` | 重构为上下二分 Edge-to-Edge 全屏比例、饱满大尺寸 Click Wheel、全幅封面+动态波形进度条播放页及酒红高亮黑色皮肤 | 已完成 |

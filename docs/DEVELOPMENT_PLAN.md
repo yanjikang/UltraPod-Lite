@@ -19,22 +19,23 @@
 ## Phase 1：核心骨架、皮肤引擎与本地 MVP
 
 ### 1.1 工程初始化与核心架构
-- [ ] 初始化 `app/` Flutter 工程（开启 Android、iOS、Windows/Linux 桌面调试目标）
-- [ ] 建立目录分层：`core/`（状态机、输入总线、主题、抽象接口）、`sources/`、`features/`、`widgets/`
+- [x] 初始化 `app/` Flutter 工程（开启 Android、iOS、Web、Windows/Linux 调试目标）
+- [x] 建立目录分层：`core/`（状态机、输入总线、主题、抽象接口）、`sources/`、`features/`、`widgets/`
 - [ ] 定义核心数据模型：`TrackModel`、`AlbumModel`、`ArtistModel`、`PlaylistModel`、`PlaybackState`
-- [ ] 定义统一输入事件总线 `PodInputBus`：
+- [x] 定义统一输入事件总线 `PodInputBus`：
   - 将虚拟 Click Wheel 旋转/按键 与 物理键盘/鼠标滚轮（PC 调试 / 未来硬件 `evdev`）统一抽象为：`scrollNext`、`scrollPrev`、`select`、`menu`、`playPause`、`nextTrack`、`prevTrack`、`longPressMenu`（回主菜单）
 
 ### 1.2 皮肤引擎与预装皮肤
-- [ ] 实现 `SkinModel` 与 `SkinLoader`（解析 `skin.json`、颜色 Token、字体与纹理资源）
-- [ ] 制作预装皮肤 1：**曜石黑（Obsidian Black）**
-- [ ] 制作预装皮肤 2：**经典白（Classic White）**
-- [ ] 实现 `.upskin`（ZIP 包）本地导入与热切换机制，支持「硬件模式隐藏虚拟转盘」开关
+- [x] 实现 `SkinModel` 与 `SkinController`（解析 `skin.json`、颜色 Token、字体与热切换）
+- [x] 制作预装皮肤 1：**曜石黑（Obsidian Black）**
+- [x] 制作预装皮肤 2：**经典白（Classic White）**
+- [ ] 实现 `.upskin`（ZIP 包）本地导入机制（已支持「开发板全屏模式隐藏虚拟转盘」开关）
 
-### 1.3 经典 iPod UI 与交互组件
-- [ ] 实现 **Click Wheel 虚拟转盘组件**：极坐标角度计算、滑动阻尼步进、中心键与四向键长短按、移动端线性马达 `HapticFeedback`
-- [ ] 实现经典 **分屏导航容器**：顶部状态栏（音源图标、标题、播放指示、电量/时间）、左侧菜单栈推入/弹出动画、右侧动态预览窗
-- [ ] 完成一级菜单与子菜单骨架：`音乐`、`Album Flow`（占位）、`语音备忘录`、`正在播放`、`设置`
+### 1.3 UltraPod 原版视觉与交互组件
+- [x] 实现 **Click Wheel 虚拟转盘组件**：大尺寸饱满比例、极坐标角度步进、手指跟手光晕、5 键点击与移动端 `HapticFeedback`
+- [x] 实现 **UltraPod 横向居中放大图标主页**：复古竖纹背景壁纸 + 横向圆角大图标滚动队列 + 底部悬浮「正在播放」磨砂胶囊条
+- [x] 实现经典 **二级左右分屏导航容器**：顶部状态栏、左侧菜单（酒红/亮蓝高亮条）+ 右侧动态预览窗，支持 Push/Pop 左右推拉转场
+- [x] 完成核心页面与全幅播放页交互原型：`音乐`、`Album Flow`（3D 透视视图）、`语音备忘录`、`正在播放`（全幅封面 + 底部动态呼吸波形进度条 + Spatial Zoom 转场）、`设置`
 
 ### 1.4 本地音乐与语音备忘录
 - [ ] 本地音乐扫描与元数据解析（标题、歌手、专辑、音轨号、内嵌封面），建立本地 SQLite/Isar 索引缓存
