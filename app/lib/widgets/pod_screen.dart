@@ -32,7 +32,41 @@ class PodScreen extends StatelessWidget {
                   controller: controller,
                   topPadding: showNotch ? 26 : 4,
                 ),
-              Expanded(child: _buildBody()),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) {
+                    final isNowPlayingChild =
+                        child.key == const ValueKey('page-nowPlaying');
+                    if (isNowPlayingChild && controller.lastTransitionIsPush) {
+                      return FadeTransition(
+                        opacity: animation,
+                        child: ScaleTransition(
+                          scale: Tween<double>(begin: 0.90, end: 1.0)
+                              .animate(animation),
+                          child: child,
+                        ),
+                      );
+                    }
+                    final beginOffset = controller.lastTransitionIsPush
+                        ? const Offset(1.0, 0.0)
+                        : const Offset(-0.35, 0.0);
+                    return SlideTransition(
+                      position: Tween<Offset>(
+                        begin: beginOffset,
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: FadeTransition(opacity: animation, child: child),
+                    );
+                  },
+                  child: KeyedSubtree(
+                    key: ValueKey('page-${controller.currentPage.name}'),
+                    child: _buildBody(),
+                  ),
+                ),
+              ),
             ],
           ),
           // 全幅封面模式下的悬浮极简状态微标
@@ -388,15 +422,53 @@ class _AlbumFlowView extends StatelessWidget {
   }
 }
 
-/// UltraPod 原版风格正在播放页：全幅铺满封面 + 底部暗角渐变 + 左下角歌名 + 贯穿式动态音频波形进度条
-class _NowPlayingView extends StatelessWidget {
+/// UltraPod 原版风格正在播放页：全幅铺满封面 + 底部暗角渐变 + 左下角歌名 + 贯穿式动态呼吸波形进度条
+class _NowPlayingView extends StatefulWidget {
   final SkinModel skin;
   final PodController controller;
 
   const _NowPlayingView({required this.skin, required this.controller});
 
   @override
+  State<_NowPlayingView> createState() => _NowPlayingViewState();
+}
+
+class _NowPlayingViewState extends State<_NowPlayingView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animController;
+
+  @override
+  void initState() {
+    super.initState();
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 12),
+    );
+    if (widget.controller.isPlaying) {
+      _animController.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _NowPlayingView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller.isPlaying && !_animController.isAnimating) {
+      _animController.repeat();
+    } else if (!widget.controller.isPlaying && _animController.isAnimating) {
+      _animController.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _animController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final skin = widget.skin;
+    final controller = widget.controller;
     final album = controller.playingAlbum;
     final totalSec = 228;
     final currentSec = (totalSec * controller.progress).round();
@@ -404,8 +476,14 @@ class _NowPlayingView extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 全幅背景封面
-        _FullBleedArtwork(album: album),
+        // 全幅背景封面（唱片纹理随播放缓缓旋转）
+        AnimatedBuilder(
+          animation: _animController,
+          builder: (context, _) => _FullBleedArtwork(
+            album: album,
+            spinAngle: _animController.value * 2 * math.pi,
+          ),
+        ),
         // 底部高斯暗角过渡遮罩（贴合 UltraPod 视觉）
         Positioned.fill(
           child: DecoratedBox(
@@ -462,7 +540,7 @@ class _NowPlayingView extends StatelessWidget {
               ],
             ),
           ),
-        // 左下角曲目信息 + 底部贯穿波形进度条
+        // 左下角曲目信息 + 底部贯穿呼吸波形进度条
         Positioned(
           left: 16,
           right: 16,
@@ -516,11 +594,17 @@ class _NowPlayingView extends StatelessWidget {
               SizedBox(
                 height: 22,
                 width: double.infinity,
-                child: CustomPaint(
-                  painter: _WaveformProgressPainter(
-                    progress: controller.progress,
-                    activeColor: skin.accent,
-                    inactiveColor: Colors.white.withValues(alpha: 0.36),
+                child: AnimatedBuilder(
+                  animation: _animController,
+                  builder: (context, _) => CustomPaint(
+                    painter: _WaveformProgressPainter(
+                      progress: controller.progress,
+                      phase: controller.isPlaying
+                          ? _animController.value * 24 * math.pi
+                          : 0.0,
+                      activeColor: skin.accent,
+                      inactiveColor: Colors.white.withValues(alpha: 0.36),
+                    ),
                   ),
                 ),
               ),
@@ -540,8 +624,12 @@ class _NowPlayingView extends StatelessWidget {
 
 class _FullBleedArtwork extends StatelessWidget {
   final DemoAlbum album;
+  final double spinAngle;
 
-  const _FullBleedArtwork({required this.album});
+  const _FullBleedArtwork({
+    required this.album,
+    required this.spinAngle,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -568,10 +656,13 @@ class _FullBleedArtwork extends StatelessWidget {
               ),
             ),
           ),
-          Icon(
-            Icons.album,
-            size: 132,
-            color: Colors.white.withValues(alpha: 0.24),
+          Transform.rotate(
+            angle: spinAngle,
+            child: Icon(
+              Icons.album,
+              size: 132,
+              color: Colors.white.withValues(alpha: 0.24),
+            ),
           ),
         ],
       ),
@@ -581,11 +672,13 @@ class _FullBleedArtwork extends StatelessWidget {
 
 class _WaveformProgressPainter extends CustomPainter {
   final double progress;
+  final double phase;
   final Color activeColor;
   final Color inactiveColor;
 
   const _WaveformProgressPainter({
     required this.progress,
+    required this.phase,
     required this.activeColor,
     required this.inactiveColor,
   });
@@ -605,7 +698,8 @@ class _WaveformProgressPainter extends CustomPainter {
     final activeCount = (count * progress).round();
 
     for (var i = 0; i < count; i++) {
-      final h = math.max(3.0, size.height * _bars[i]);
+      final pulse = phase == 0.0 ? 1.0 : (0.82 + 0.18 * math.sin(phase + i * 0.65));
+      final h = math.max(3.0, size.height * (_bars[i] * pulse).clamp(0.18, 1.0));
       final x = i * step + (step - barWidth) / 2;
       final y = (size.height - h) / 2;
       final paint = Paint()
@@ -623,7 +717,9 @@ class _WaveformProgressPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _WaveformProgressPainter oldDelegate) {
-    return oldDelegate.progress != progress || oldDelegate.activeColor != activeColor;
+    return oldDelegate.progress != progress ||
+        oldDelegate.phase != phase ||
+        oldDelegate.activeColor != activeColor;
   }
 }
 

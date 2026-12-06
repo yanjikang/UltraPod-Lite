@@ -23,6 +23,7 @@ class ClickWheel extends StatefulWidget {
 
 class _ClickWheelState extends State<ClickWheel> {
   double? _lastAngle;
+  double? _touchAngle;
   double _accumulatedDelta = 0.0;
   bool _centerPressed = false;
   String? _pressedDirection;
@@ -31,20 +32,23 @@ class _ClickWheelState extends State<ClickWheel> {
   static const double _stepAngle = 18 * math.pi / 180;
 
   void _onPanStart(DragStartDetails details) {
-    _lastAngle = _calcAngle(details.localPosition);
+    final angle = _calcAngle(details.localPosition);
+    _lastAngle = angle;
     _accumulatedDelta = 0;
+    setState(() => _touchAngle = angle);
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
     final center = Offset(widget.size / 2, widget.size / 2);
     final dist = (details.localPosition - center).distance;
     final innerR = widget.size * 0.19;
-    final outerR = widget.size * 0.5;
+    final outerR = widget.size * 0.52;
     if (dist < innerR || dist > outerR) return;
 
     final current = _calcAngle(details.localPosition);
     if (_lastAngle == null) {
       _lastAngle = current;
+      setState(() => _touchAngle = current);
       return;
     }
 
@@ -54,6 +58,7 @@ class _ClickWheelState extends State<ClickWheel> {
 
     _lastAngle = current;
     _accumulatedDelta += diff;
+    setState(() => _touchAngle = current);
 
     while (_accumulatedDelta >= _stepAngle) {
       _accumulatedDelta -= _stepAngle;
@@ -70,6 +75,7 @@ class _ClickWheelState extends State<ClickWheel> {
   void _onPanEnd(DragEndDetails _) {
     _lastAngle = null;
     _accumulatedDelta = 0;
+    setState(() => _touchAngle = null);
   }
 
   double _calcAngle(Offset pos) {
@@ -130,6 +136,30 @@ class _ClickWheelState extends State<ClickWheel> {
           child: Stack(
             alignment: Alignment.center,
             children: [
+              // 手指滑过圆环时的实时跟手光晕
+              if (_touchAngle != null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          center: Alignment(
+                            math.cos(_touchAngle!) * 0.72,
+                            math.sin(_touchAngle!) * 0.72,
+                          ),
+                          radius: 0.42,
+                          colors: [
+                            s.accent.withValues(alpha: 0.30),
+                            s.wheelIcon.withValues(alpha: 0.12),
+                            Colors.transparent,
+                          ],
+                          stops: const [0.0, 0.45, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               // 12 点: MENU
               Positioned(
                 top: 12,

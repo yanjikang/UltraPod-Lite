@@ -124,6 +124,7 @@
 
 | 完成时间 (Time) | 任务模块 (Scope) | Git Commit 记录 | 核心交付内容与修改文件 (Deliverables) | 状态 |
 | --- | --- | --- | --- | --- |
+| `2026-12-06 10:05` | 动效细节增强 (`ui`) | `feat(ui): add slide transitions, wheel glow and waveform animation` | 新增菜单左右推拉转场、NowPlaying 空间放大过渡、Click Wheel 跟手光晕及播放页波形呼吸律动 | 已完成 |
 | `2026-12-06 10:03` | UltraPod 原版视觉对齐 (`ui`) | `feat(ui): align layout and now-playing with original UltraPod` | 重构为上下二分 Edge-to-Edge 全屏比例、饱满大尺寸 Click Wheel、全幅封面+动态波形进度条播放页及酒红高亮黑色皮肤 | 已完成 |
 | `2026-12-06 09:53` | 网页版交互原型 (`ui`) | `feat(ui): add web prototype with dual skins, Click Wheel and Album Flow` | 初始化 `app/` Flutter 工程，完成黑白双皮肤 `skin.json`、统一输入总线 `PodInputBus`、Click Wheel 拟物转盘、经典分屏菜单、3D Album Flow 及 Web 编译验证 | 已完成 |
 | `2026-12-06 02:49` | 项目规范与 Git 初始化 | `chore(root): add RULES.md, AGENTS.md, .gitignore and init git` | 引入 `RULES.md` 规范，完善项目级 `AGENTS.md`，配置 `.gitignore` 并初始化 Git 仓库 | 已完成 |

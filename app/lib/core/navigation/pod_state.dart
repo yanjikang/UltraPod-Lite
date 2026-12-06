@@ -107,6 +107,7 @@ class PodController extends ChangeNotifier {
   final List<_MenuFrame> _stack = [
     _MenuFrame(pageType: PodPageType.mainMenu, title: 'UltraPod'),
   ];
+  bool _lastTransitionIsPush = true;
 
   AudioSourceType _activeSource = AudioSourceType.local;
   bool _isPlaying = true;
@@ -234,6 +235,8 @@ class PodController extends ChangeNotifier {
   PodPageType get currentPage => _stack.last.pageType;
   String get currentTitle => _stack.last.title;
   int get selectedIndex => _stack.last.selectedIndex;
+  int get stackDepth => _stack.length;
+  bool get lastTransitionIsPush => _lastTransitionIsPush;
   AudioSourceType get activeSource => _activeSource;
   bool get isPlaying => _isPlaying;
   bool get showLyrics => _showLyrics;
@@ -464,6 +467,7 @@ class PodController extends ChangeNotifier {
         _onMenu();
         break;
       case PodInputAction.longPressMenu:
+        _lastTransitionIsPush = false;
         _stack
           ..clear()
           ..add(_MenuFrame(pageType: PodPageType.mainMenu, title: 'UltraPod'));
@@ -519,12 +523,14 @@ class PodController extends ChangeNotifier {
 
   void _onMenu() {
     if (_stack.length > 1) {
+      _lastTransitionIsPush = false;
       _stack.removeLast();
       notifyListeners();
     }
   }
 
   void _push(PodPageType type, String title) {
+    _lastTransitionIsPush = true;
     _stack.add(_MenuFrame(pageType: type, title: title));
     notifyListeners();
   }
