@@ -152,41 +152,91 @@ class _PodChassis extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final screenHeight = hideWheel ? 280.0 : 212.0;
+    // 贴合 UltraPod 原版的现代手机上下二分 Edge-to-Edge 全屏比例
+    final deviceWidth = hideWheel ? 360.0 : 344.0;
+    final deviceHeight = hideWheel ? 360.0 : 700.0;
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      width: 318,
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 22),
+      duration: const Duration(milliseconds: 240),
+      width: deviceWidth,
+      height: deviceHeight,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(32),
+        borderRadius: BorderRadius.circular(hideWheel ? 16 : 42),
         gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
           colors: [skin.chassisHighlight, skin.chassis],
         ),
-        border: Border.all(color: skin.chassisBorder, width: 2),
+        border: Border.all(color: skin.chassisBorder, width: 3.5),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.55),
-            blurRadius: 34,
-            offset: const Offset(0, 18),
+            color: Colors.black.withValues(alpha: 0.65),
+            blurRadius: 38,
+            offset: const Offset(0, 20),
           ),
         ],
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            height: screenHeight,
-            width: double.infinity,
-            child: PodScreen(skin: skin, controller: podController),
-          ),
-          if (!hideWheel) ...[
-            const SizedBox(height: 24),
-            ClickWheel(skin: skin, inputBus: inputBus, size: 214),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(hideWheel ? 13 : 38.5),
+        child: Column(
+          children: [
+            // 上半屏：Edge-to-Edge 屏幕区（占 ~49% 高度，开发板全屏模式占 100%）
+            Expanded(
+              flex: 49,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: PodScreen(
+                      skin: skin,
+                      controller: podController,
+                      showNotch: !hideWheel,
+                    ),
+                  ),
+                  if (!hideWheel)
+                    Positioned(
+                      top: 7,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: Container(
+                          width: 78,
+                          height: 18,
+                          decoration: BoxDecoration(
+                            color: Colors.black,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            // 水平分割线 + 下半屏大尺寸 Click Wheel（占 ~51% 高度）
+            if (!hideWheel) ...[
+              Container(height: 1, color: skin.chassisBorder),
+              Expanded(
+                flex: 51,
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [skin.chassis, skin.chassisHighlight.withValues(alpha: 0.7)],
+                    ),
+                  ),
+                  child: Center(
+                    child: ClickWheel(
+                      skin: skin,
+                      inputBus: inputBus,
+                      size: 266,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

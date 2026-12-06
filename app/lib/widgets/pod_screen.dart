@@ -3,40 +3,90 @@ import 'package:flutter/material.dart';
 import '../core/navigation/pod_state.dart';
 import '../core/skin/skin_model.dart';
 
-/// 经典 iPod 屏幕视图：状态栏 + 分屏菜单 / Album Flow / 正在播放
+/// UltraPod 风格上半屏视图：Edge-to-Edge 贴边屏幕、全幅封面播放页与分屏菜单
 class PodScreen extends StatelessWidget {
   final SkinModel skin;
   final PodController controller;
+  final bool showNotch;
 
   const PodScreen({
     super.key,
     required this.skin,
     required this.controller,
+    this.showNotch = true,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isNowPlaying = controller.currentPage == PodPageType.nowPlaying;
+
     return Container(
-      decoration: BoxDecoration(
-        color: skin.screenBezel,
-        borderRadius: BorderRadius.circular(skin.screenCornerRadius + 3),
-        border: Border.all(
-          color: skin.chassisBorder.withValues(alpha: 0.6),
-          width: 1.5,
-        ),
-      ),
-      padding: const EdgeInsets.all(5),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(skin.screenCornerRadius),
-        child: Container(
-          color: skin.screenBg,
-          child: Column(
+      color: skin.screenBg,
+      child: Stack(
+        children: [
+          Column(
             children: [
-              _StatusBar(skin: skin, controller: controller),
+              if (!isNowPlaying)
+                _StatusBar(
+                  skin: skin,
+                  controller: controller,
+                  topPadding: showNotch ? 26 : 4,
+                ),
               Expanded(child: _buildBody()),
             ],
           ),
-        ),
+          // 全幅封面模式下的悬浮极简状态微标
+          if (isNowPlaying)
+            Positioned(
+              top: showNotch ? 28 : 8,
+              left: 14,
+              right: 14,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.38),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          controller.isPlaying ? Icons.play_arrow : Icons.pause,
+                          size: 12,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          controller.activeSource.badge,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.38),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.battery_charging_full,
+                      size: 13,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -56,14 +106,18 @@ class PodScreen extends StatelessWidget {
 class _StatusBar extends StatelessWidget {
   final SkinModel skin;
   final PodController controller;
+  final double topPadding;
 
-  const _StatusBar({required this.skin, required this.controller});
+  const _StatusBar({
+    required this.skin,
+    required this.controller,
+    required this.topPadding,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: EdgeInsets.fromLTRB(14, topPadding, 14, 6),
       decoration: BoxDecoration(
         color: skin.statusBarBg,
         border: Border(
@@ -74,37 +128,31 @@ class _StatusBar extends StatelessWidget {
         children: [
           Icon(
             controller.isPlaying ? Icons.play_arrow : Icons.pause,
-            size: 13,
+            size: 14,
             color: skin.accent,
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 5),
           Expanded(
             child: Text(
               controller.currentTitle,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: skin.primaryText,
-                fontSize: 11.5,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-            decoration: BoxDecoration(
-              color: skin.accent.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: Text(
-              controller.activeSource.badge,
-              style: TextStyle(
-                color: skin.accent,
-                fontSize: 8.5,
-                fontWeight: FontWeight.w700,
-              ),
+          Text(
+            controller.activeSource.badge,
+            style: TextStyle(
+              color: skin.secondaryText,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.5,
             ),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 6),
           Icon(Icons.battery_charging_full, size: 14, color: skin.secondaryText),
         ],
       ),
@@ -112,7 +160,7 @@ class _StatusBar extends StatelessWidget {
   }
 }
 
-/// 经典分屏：左侧列表 + 右侧动态预览区
+/// 经典左右分屏菜单（左文字列表 + 右动态预览）
 class _SplitMenuView extends StatelessWidget {
   final SkinModel skin;
   final PodController controller;
@@ -127,18 +175,17 @@ class _SplitMenuView extends StatelessWidget {
 
     return Row(
       children: [
-        // 左侧菜单栏
         Expanded(
-          flex: 11,
+          flex: 10,
           child: ListView.builder(
-            padding: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.symmetric(vertical: 4),
             itemCount: items.length,
             itemBuilder: (context, index) {
               final item = items[index];
               final isSelected = index == selectedIdx;
               return Container(
-                height: 26,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: isSelected
                     ? BoxDecoration(
                         gradient: LinearGradient(
@@ -157,28 +204,28 @@ class _SplitMenuView extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: isSelected ? skin.highlightText : skin.primaryText,
-                          fontSize: skin.itemSize - 1,
-                          fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                          fontSize: skin.itemSize,
+                          fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
                         ),
                       ),
                     ),
                     if (item.trailing != null && item.trailing!.isNotEmpty)
                       Padding(
-                        padding: const EdgeInsets.only(right: 2),
+                        padding: const EdgeInsets.only(right: 3),
                         child: Text(
                           item.trailing!,
                           style: TextStyle(
                             color: isSelected
                                 ? skin.highlightText.withValues(alpha: 0.9)
                                 : skin.secondaryText,
-                            fontSize: 10,
+                            fontSize: 10.5,
                           ),
                         ),
                       ),
                     if (item.hasChevron)
                       Icon(
                         Icons.chevron_right,
-                        size: 14,
+                        size: 15,
                         color: isSelected ? skin.highlightText : skin.secondaryText,
                       ),
                   ],
@@ -188,7 +235,6 @@ class _SplitMenuView extends StatelessWidget {
           ),
         ),
         Container(width: 0.8, color: skin.divider),
-        // 右侧预览区
         Expanded(
           flex: 9,
           child: _RightPreviewPane(skin: skin, controller: controller),
@@ -209,28 +255,28 @@ class _RightPreviewPane extends StatelessWidget {
     if (controller.currentPage == PodPageType.voiceMemos) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(12),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 controller.isRecordingMemo ? Icons.mic : Icons.mic_none,
-                size: 38,
-                color: controller.isRecordingMemo ? Colors.redAccent : skin.accent,
+                size: 46,
+                color: controller.isRecordingMemo ? skin.accent : skin.primaryText,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Text(
                 controller.isRecordingMemo ? '正在录音...' : '语音备忘录',
                 style: TextStyle(
                   color: skin.primaryText,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
                 '${controller.memos.length} 条本地录音',
-                style: TextStyle(color: skin.secondaryText, fontSize: 10),
+                style: TextStyle(color: skin.secondaryText, fontSize: 10.5),
               ),
             ],
           ),
@@ -240,19 +286,19 @@ class _RightPreviewPane extends StatelessWidget {
 
     final album = controller.playingAlbum;
     return Padding(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(14),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          _AlbumArtBox(album: album, size: 78),
-          const SizedBox(height: 8),
+          _AlbumArtBox(album: album, size: 106),
+          const SizedBox(height: 10),
           Text(
             album.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: skin.primaryText,
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -261,7 +307,7 @@ class _RightPreviewPane extends StatelessWidget {
             album.artist,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: skin.secondaryText, fontSize: 9.5),
+            style: TextStyle(color: skin.secondaryText, fontSize: 10.5),
           ),
         ],
       ),
@@ -285,40 +331,36 @@ class _AlbumFlowView extends StatelessWidget {
     return Column(
       children: [
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return Stack(
-                alignment: Alignment.center,
-                children: List.generate(albums.length, (i) {
-                  final delta = i - focusIdx;
-                  final absDelta = delta.abs();
-                  if (absDelta > 2) return const SizedBox.shrink();
+          child: Stack(
+            alignment: Alignment.center,
+            children: List.generate(albums.length, (i) {
+              final delta = i - focusIdx;
+              final absDelta = delta.abs();
+              if (absDelta > 2) return const SizedBox.shrink();
 
-                  final offsetX = delta * 56.0;
-                  final scale = delta == 0 ? 1.0 : 0.74;
-                  final rotY = delta == 0 ? 0.0 : (delta > 0 ? -0.68 : 0.68);
+              final offsetX = delta * 68.0;
+              final scale = delta == 0 ? 1.0 : 0.72;
+              final rotY = delta == 0 ? 0.0 : (delta > 0 ? -0.68 : 0.68);
 
-                  return AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    transform: Matrix4.identity()
-                      ..setEntry(3, 2, 0.0022)
-                      ..translateByDouble(offsetX, 0.0, -absDelta * 45.0, 1.0)
-                      ..rotateY(rotY)
-                      ..scaleByDouble(scale, scale, 1.0, 1.0),
-                    transformAlignment: Alignment.center,
-                    child: Opacity(
-                      opacity: delta == 0 ? 1.0 : math.max(0.35, 1.0 - absDelta * 0.3),
-                      child: _AlbumArtBox(album: albums[i], size: 88),
-                    ),
-                  );
-                }),
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                transform: Matrix4.identity()
+                  ..setEntry(3, 2, 0.0022)
+                  ..translateByDouble(offsetX, 0.0, -absDelta * 45.0, 1.0)
+                  ..rotateY(rotY)
+                  ..scaleByDouble(scale, scale, 1.0, 1.0),
+                transformAlignment: Alignment.center,
+                child: Opacity(
+                  opacity: delta == 0 ? 1.0 : math.max(0.35, 1.0 - absDelta * 0.3),
+                  child: _AlbumArtBox(album: albums[i], size: 118),
+                ),
               );
-            },
+            }),
           ),
         ),
         Padding(
-          padding: const EdgeInsets.only(bottom: 10, left: 12, right: 12),
+          padding: const EdgeInsets.only(bottom: 14, left: 16, right: 16),
           child: Column(
             children: [
               Text(
@@ -327,15 +369,16 @@ class _AlbumFlowView extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: skin.primaryText,
-                  fontSize: 12,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              const SizedBox(height: 2),
               Text(
-                '${focused.artist} · ${focused.year} (中心键播放)',
+                '${focused.artist} · ${focused.year}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: skin.secondaryText, fontSize: 10),
+                style: TextStyle(color: skin.secondaryText, fontSize: 11),
               ),
             ],
           ),
@@ -345,7 +388,7 @@ class _AlbumFlowView extends StatelessWidget {
   }
 }
 
-/// 正在播放页面（含封面、进度条、模拟歌词切换）
+/// UltraPod 原版风格正在播放页：全幅铺满封面 + 底部暗角渐变 + 左下角歌名 + 贯穿式动态音频波形进度条
 class _NowPlayingView extends StatelessWidget {
   final SkinModel skin;
   final PodController controller;
@@ -358,121 +401,133 @@ class _NowPlayingView extends StatelessWidget {
     final totalSec = 228;
     final currentSec = (totalSec * controller.progress).round();
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Column(
-        children: [
-          Expanded(
-            child: controller.showLyrics
-                ? Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: skin.statusBarBg.withValues(alpha: 0.6),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // 全幅背景封面
+        _FullBleedArtwork(album: album),
+        // 底部高斯暗角过渡遮罩（贴合 UltraPod 视觉）
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.15),
+                  Colors.transparent,
+                  Colors.black.withValues(alpha: 0.55),
+                  Colors.black.withValues(alpha: 0.88),
+                ],
+                stops: const [0.0, 0.35, 0.72, 1.0],
+              ),
+            ),
+          ),
+        ),
+        // 歌词浮层（按中心键切换）
+        if (controller.showLyrics)
+          Container(
+            color: Colors.black.withValues(alpha: 0.58),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'Click wheel spinning in the night',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.55),
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Lossless waves in monochrome light',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: skin.accent,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '按中心键返回封面视图',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.55),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        // 左下角曲目信息 + 底部贯穿波形进度条
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: 12,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '[00:18] Click wheel spinning in the night',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: skin.secondaryText, fontSize: 10),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '[00:24] Lossless waves in monochrome light',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: skin.accent,
-                            fontSize: 11.5,
+                          controller.playingTrackTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
                             fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 2),
                         Text(
-                          '[00:31] 按中心键返回封面视图',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: skin.secondaryText, fontSize: 10),
+                          '${album.artist} — ${album.title}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.78),
+                            fontSize: 11.5,
+                          ),
                         ),
                       ],
                     ),
-                  )
-                : Row(
-                    children: [
-                      _AlbumArtBox(album: album, size: 78),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              controller.playingTrackTitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: skin.primaryText,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              album.artist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: skin.secondaryText,
-                                fontSize: 11,
-                              ),
-                            ),
-                            Text(
-                              album.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: skin.secondaryText,
-                                fontSize: 10,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '${controller.speed.toStringAsFixed(1)}x · ${controller.repeatMode.label}',
-                              style: TextStyle(color: skin.accent, fontSize: 9.5),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ),
-          ),
-          const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: LinearProgressIndicator(
-              value: controller.progress,
-              minHeight: 5,
-              backgroundColor: skin.divider,
-              valueColor: AlwaysStoppedAnimation<Color>(skin.accent),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                _fmt(currentSec),
-                style: TextStyle(color: skin.secondaryText, fontSize: 9.5),
+                  Text(
+                    '${_fmt(currentSec)} / ${_fmt(totalSec)}',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.72),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                '-${_fmt(totalSec - currentSec)}',
-                style: TextStyle(color: skin.secondaryText, fontSize: 9.5),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 22,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: _WaveformProgressPainter(
+                    progress: controller.progress,
+                    activeColor: skin.accent,
+                    inactiveColor: Colors.white.withValues(alpha: 0.36),
+                  ),
+                ),
               ),
             ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -480,6 +535,95 @@ class _NowPlayingView extends StatelessWidget {
     final m = (s ~/ 60).toString().padLeft(2, '0');
     final r = (s % 60).toString().padLeft(2, '0');
     return '$m:$r';
+  }
+}
+
+class _FullBleedArtwork extends StatelessWidget {
+  final DemoAlbum album;
+
+  const _FullBleedArtwork({required this.album});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [album.coverPrimary, album.coverSecondary],
+        ),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned(
+            top: -30,
+            right: -30,
+            child: Container(
+              width: 190,
+              height: 190,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.12),
+              ),
+            ),
+          ),
+          Icon(
+            Icons.album,
+            size: 132,
+            color: Colors.white.withValues(alpha: 0.24),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WaveformProgressPainter extends CustomPainter {
+  final double progress;
+  final Color activeColor;
+  final Color inactiveColor;
+
+  const _WaveformProgressPainter({
+    required this.progress,
+    required this.activeColor,
+    required this.inactiveColor,
+  });
+
+  static const List<double> _bars = [
+    0.28, 0.52, 0.85, 0.42, 0.68, 0.95, 0.36, 0.74, 0.62, 0.90, 0.48, 0.32,
+    0.78, 0.92, 0.56, 0.40, 0.82, 0.66, 0.30, 0.72, 0.96, 0.54, 0.44, 0.80,
+    0.64, 0.38, 0.86, 0.70, 0.46, 0.92, 0.58, 0.34, 0.76, 0.88, 0.50, 0.42,
+    0.68, 0.84, 0.46, 0.60, 0.78, 0.36, 0.52, 0.66, 0.30,
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final count = _bars.length;
+    final step = size.width / count;
+    final barWidth = math.max(2.0, step * 0.46);
+    final activeCount = (count * progress).round();
+
+    for (var i = 0; i < count; i++) {
+      final h = math.max(3.0, size.height * _bars[i]);
+      final x = i * step + (step - barWidth) / 2;
+      final y = (size.height - h) / 2;
+      final paint = Paint()
+        ..color = i <= activeCount ? activeColor : inactiveColor
+        ..style = PaintingStyle.fill;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, y, barWidth, h),
+          const Radius.circular(1.5),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WaveformProgressPainter oldDelegate) {
+    return oldDelegate.progress != progress || oldDelegate.activeColor != activeColor;
   }
 }
 
@@ -495,7 +639,7 @@ class _AlbumArtBox extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(8),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -503,9 +647,9 @@ class _AlbumArtBox extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: 0.32),
+            blurRadius: 10,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
