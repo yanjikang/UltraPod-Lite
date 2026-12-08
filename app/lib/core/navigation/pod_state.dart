@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
+import '../../features/voice_memos/voice_recorder_service.dart';
 import '../../sources/catalog_source_adapters.dart';
 import '../../sources/local/local_library_store.dart';
 import '../../sources/local/local_music_scanner.dart';
@@ -48,6 +49,7 @@ enum PodPageType {
   switchSource,
   albumFlow,
   voiceMemos,
+  voiceMemoDetail,
   nowPlaying,
   queue,
   queueTrackActions,
@@ -88,6 +90,7 @@ class PodController extends ChangeNotifier {
   final PodInputBus inputBus;
   final SkinController skinController;
   final PlayerEngine playerEngine;
+  final VoiceRecorderEngine voiceRecorder;
   final LocalAudioSourceAdapter localSourceAdapter;
   final LocalLibraryStore libraryStore;
   late final LocalMusicScanner musicScanner;
@@ -102,6 +105,7 @@ class PodController extends ChangeNotifier {
   late final StreamSubscription<Duration?> _durSub;
   late final StreamSubscription<bool> _playingSub;
   late final StreamSubscription<void> _completedSub;
+  late final StreamSubscription<double> _memoAmpSub;
 
   final List<_MenuFrame> _stack = [
     _MenuFrame(pageType: PodPageType.mainMenu, title: 'UltraPod'),
@@ -117,7 +121,12 @@ class PodController extends ChangeNotifier {
   Timer? _sleepTimer;
 
   bool _isRecordingMemo = false;
+  bool _memoPreferWav = false;
   int _recordingSeconds = 0;
+  final List<double> _liveRecordingPeaks = [];
+  final List<double> _allRecordedPeaks = [];
+  String? _playingMemoId;
+  Duration _memoPlaybackPosition = Duration.zero;
   Timer? _recordTimer;
 
   // 多音源严格隔离存储（曲库、歌单、文件夹、红心收藏、播放队列与断点进度）
@@ -160,11 +169,13 @@ class PodController extends ChangeNotifier {
     required this.inputBus,
     required this.skinController,
     PlayerEngine? playerEngine,
+    VoiceRecorderEngine? voiceRecorder,
     LocalAudioSourceAdapter? localAdapter,
     LocalLibraryStore? libraryStore,
     Map<AudioSourceType, AudioSourceAdapter>? adapters,
     bool autoPlayOnBoot = false,
   })  : playerEngine = playerEngine ?? SimulatedPlayerEngine(),
+        voiceRecorder = voiceRecorder ?? RecordVoiceRecorderEngine(),
         localSourceAdapter = localAdapter ?? LocalAudioSourceAdapter(),
         libraryStore = libraryStore ?? LocalLibraryStore() {
     musicScanner = LocalMusicScanner(store: this.libraryStore);
@@ -191,18 +202,38 @@ class PodController extends ChangeNotifier {
     }
 
     _inputSub = inputBus.stream.listen(_handleInput);
+    _memoAmpSub = voiceRecorder.amplitudeStream.listen((amp) {
+      if (!_isRecordingMemo) return;
+      _allRecordedPeaks.add(amp);
+      _liveRecordingPeaks.add(amp);
+      if (_liveRecordingPeaks.length > 24) {
+        _liveRecordingPeaks.removeAt(0);
+      }
+      notifyListeners();
+    });
     _posSub = playerEngine.positionStream.listen((pos) {
+      if (_playingMemoId != null) {
+        _memoPlaybackPosition = pos;
+        notifyListeners();
+        return;
+      }
       final cur = playbackState;
       _playbackBySource[_activeSource] = cur.copyWith(position: pos);
       notifyListeners();
     });
     _durSub = playerEngine.durationStream.listen((dur) {
-      if (dur == null || dur.inMilliseconds <= 0) return;
+      if (dur == null || dur.inMilliseconds <= 0 || _playingMemoId != null) {
+        return;
+      }
       final cur = playbackState;
       _playbackBySource[_activeSource] = cur.copyWith(duration: dur);
       notifyListeners();
     });
     _playingSub = playerEngine.playingStream.listen((playing) {
+      if (_playingMemoId != null) {
+        notifyListeners();
+        return;
+      }
       final cur = playbackState;
       if (cur.isPlaying != playing) {
         _playbackBySource[_activeSource] = cur.copyWith(isPlaying: playing);
@@ -210,6 +241,13 @@ class PodController extends ChangeNotifier {
       }
     });
     _completedSub = playerEngine.completedStream.listen((_) {
+      if (_playingMemoId != null) {
+        _playingMemoId = null;
+        _memoPlaybackPosition = Duration.zero;
+        _restoreMusicTrackAfterMemo();
+        notifyListeners();
+        return;
+      }
       _onTrackCompleted();
     });
   }
@@ -233,6 +271,21 @@ class PodController extends ChangeNotifier {
         };
         _playbackBySource.remove(AudioSourceType.local);
         await reloadSourceCatalog(AudioSourceType.local, notify: false);
+      }
+
+      final cachedMemos = await libraryStore.loadVoiceMemos();
+      if (cachedMemos.isNotEmpty) {
+        final existingIds = _memos.map((m) => m.id).toSet();
+        final fresh = [
+          ...cachedMemos,
+          for (final demo in _memos)
+            if (!existingIds.contains(demo.id) ||
+                !cachedMemos.any((c) => c.id == demo.id))
+              demo,
+        ];
+        _memos
+          ..clear()
+          ..addAll(fresh);
       }
     } catch (_) {
       // 忽略无权限环境，回退内置演示曲库
@@ -437,7 +490,36 @@ class PodController extends ChangeNotifier {
   }
 
   bool get isRecordingMemo => _isRecordingMemo;
+  bool get memoPreferWav => _memoPreferWav;
+  String get memoRecordingFormat => _memoPreferWav ? 'WAV' : 'M4A';
   int get recordingSeconds => _recordingSeconds;
+  List<double> get liveRecordingPeaks => List.unmodifiable(_liveRecordingPeaks);
+  String? get playingMemoId => _playingMemoId;
+  Duration get memoPlaybackPosition => _memoPlaybackPosition;
+
+  /// 当前菜单聚焦或详情页打开的语音备忘录（供右侧动态波形预览窗展示）
+  VoiceMemoModel? get previewedMemo {
+    if (currentPage == PodPageType.voiceMemoDetail) {
+      final id = _stack.last.contextData as String?;
+      for (final m in _memos) {
+        if (m.id == id) return m;
+      }
+    }
+    if (currentPage == PodPageType.voiceMemos) {
+      // 前 2 项为「开始录音」与「录音格式」，索引 >= 2 对应具体备忘录
+      final memoIdx = selectedIndex - 2;
+      if (memoIdx >= 0 && memoIdx < _memos.length) {
+        return _memos[memoIdx];
+      }
+    }
+    if (_playingMemoId != null) {
+      for (final m in _memos) {
+        if (m.id == _playingMemoId) return m;
+      }
+    }
+    return null;
+  }
+
   double get progress => playbackState.progress;
   Duration get position => playbackState.position;
   Duration get duration => playbackState.effectiveDuration;
@@ -905,18 +987,74 @@ class PodController extends ChangeNotifier {
         return [
           PodMenuItem(
             title: _isRecordingMemo
-                ? '停止录音 (${_formatSec(_recordingSeconds)})'
+                ? '■ 停止录音 (${_formatSec(_recordingSeconds)})'
                 : '● 开始新录音',
             hasChevron: false,
-            onSelect: _toggleMemoRecording,
+            onSelect: toggleMemoRecording,
           ),
-          ..._memos.map(
-            (m) => PodMenuItem(
-              title: m.title,
-              trailing: m.formattedDuration,
+          PodMenuItem(
+            title: '录音编码格式',
+            trailing: memoRecordingFormat,
+            hasChevron: false,
+            onSelect: toggleMemoFormat,
+          ),
+          ..._memos.map((m) {
+            final isPlayingThis = _playingMemoId == m.id;
+            return PodMenuItem(
+              title: '${isPlayingThis ? "▶ " : ""}${m.title}',
+              trailing: '${m.format} · ${m.formattedDuration}',
+              onSelect: () => _push(
+                PodPageType.voiceMemoDetail,
+                m.title,
+                contextData: m.id,
+              ),
+            );
+          }),
+        ];
+
+      case PodPageType.voiceMemoDetail:
+        final memoId = frame.contextData as String?;
+        VoiceMemoModel? target;
+        for (final m in _memos) {
+          if (m.id == memoId) {
+            target = m;
+            break;
+          }
+        }
+        if (target == null) {
+          return [
+            PodMenuItem(
+              title: '录音已删除',
               hasChevron: false,
-              onSelect: () {},
+              onSelect: _onMenu,
             ),
+          ];
+        }
+        final activeMemo = target;
+        final isPlayingThis = _playingMemoId == activeMemo.id;
+        return [
+          PodMenuItem(
+            title: isPlayingThis ? '■ 停止回放' : '▶ 回放此条录音',
+            trailing: isPlayingThis
+                ? '${_formatDuration(_memoPlaybackPosition)} / ${activeMemo.formattedDuration}'
+                : activeMemo.formattedDuration,
+            hasChevron: false,
+            onSelect: () {
+              if (isPlayingThis) {
+                stopVoiceMemoPlayback();
+              } else {
+                playVoiceMemo(activeMemo);
+              }
+            },
+          ),
+          PodMenuItem(
+            title: '删除此条录音',
+            trailing: activeMemo.format,
+            hasChevron: false,
+            onSelect: () async {
+              await deleteVoiceMemo(activeMemo.id);
+              _onMenu();
+            },
           ),
         ];
 
@@ -1107,6 +1245,8 @@ class PodController extends ChangeNotifier {
     bool openNowPlaying = false,
   }) async {
     if (tracks.isEmpty) return;
+    _playingMemoId = null;
+    _memoPlaybackPosition = Duration.zero;
     final idx = startIndex.clamp(0, tracks.length - 1);
     final shuffled = _buildShuffledOrder(tracks.length, anchorIndex: idx);
     final selected = tracks[idx];
@@ -1566,30 +1706,157 @@ class PodController extends ChangeNotifier {
     return [anchorIndex.clamp(0, length - 1), ...rest];
   }
 
-  void _toggleMemoRecording() {
+  /// 切换语音备忘录录音编码格式（M4A / WAV）
+  void toggleMemoFormat() {
+    if (_isRecordingMemo) return;
+    _memoPreferWav = !_memoPreferWav;
+    notifyListeners();
+  }
+
+  /// 开始或停止语音备忘录录制（支持实时振幅波形采样与 SQLite 持久化）
+  Future<void> toggleMemoRecording() async {
     if (_isRecordingMemo) {
       _recordTimer?.cancel();
-      _memos.insert(
-        0,
-        VoiceMemoModel(
-          id: 'memo-${DateTime.now().millisecondsSinceEpoch}',
-          title: '新语音备忘 #${_memos.length + 1}',
-          duration: Duration(seconds: _recordingSeconds),
-          createdAt: DateTime.now(),
-          createdLabel: '刚刚',
-        ),
+      _recordTimer = null;
+      final savedPath = await voiceRecorder.stopRecording();
+      final effectiveSec = math.max(1, _recordingSeconds);
+      final now = DateTime.now();
+      final hh = now.hour.toString().padLeft(2, '0');
+      final mm = now.minute.toString().padLeft(2, '0');
+
+      final memo = VoiceMemoModel(
+        id: 'memo-${now.millisecondsSinceEpoch}',
+        title: '语音备忘 #${_memos.length + 1}',
+        filePath: savedPath,
+        format: memoRecordingFormat,
+        duration: Duration(seconds: effectiveSec),
+        createdAt: now,
+        createdLabel: '今天 $hh:$mm',
+        waveformPeaks: _downsamplePeaks(_allRecordedPeaks, targetCount: 16),
       );
+      _memos.insert(0, memo);
       _isRecordingMemo = false;
       _recordingSeconds = 0;
-    } else {
-      _isRecordingMemo = true;
-      _recordingSeconds = 0;
-      _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        _recordingSeconds++;
-        notifyListeners();
-      });
+      _liveRecordingPeaks.clear();
+      _allRecordedPeaks.clear();
+      notifyListeners();
+
+      try {
+        await libraryStore.upsertVoiceMemo(memo);
+      } catch (_) {}
+      return;
     }
+
+    // 录音前暂停任何正在进行的音乐或备忘录回放
+    if (_playingMemoId != null) {
+      await stopVoiceMemoPlayback();
+    } else if (isPlaying) {
+      await togglePlayPause();
+    }
+
+    _liveRecordingPeaks.clear();
+    _allRecordedPeaks.clear();
+    _isRecordingMemo = true;
+    _recordingSeconds = 0;
     notifyListeners();
+
+    await voiceRecorder.startRecording(preferWav: _memoPreferWav);
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _recordingSeconds++;
+      notifyListeners();
+    });
+  }
+
+  /// 独立回放指定语音备忘录（严格保护当前音乐音源的队列与断点不被污染）
+  Future<void> playVoiceMemo(VoiceMemoModel memo) async {
+    if (_isRecordingMemo) {
+      await toggleMemoRecording();
+    }
+    if (playbackState.isPlaying) {
+      _playbackBySource[_activeSource] =
+          playbackState.copyWith(isPlaying: false);
+    }
+
+    _playingMemoId = memo.id;
+    _memoPlaybackPosition = Duration.zero;
+    notifyListeners();
+
+    final memoTrack = TrackModel(
+      id: memo.id,
+      sourceType: AudioSourceType.local,
+      title: memo.title,
+      artist: '语音备忘录',
+      album: memo.format,
+      albumId: 'voice-memos',
+      duration: memo.duration.inSeconds > 0
+          ? memo.duration
+          : const Duration(seconds: 5),
+      uri: memo.filePath,
+      format: memo.format,
+    );
+    await playerEngine.loadTrack(
+      memoTrack,
+      initialPosition: Duration.zero,
+      autoPlay: true,
+    );
+  }
+
+  /// 停止语音备忘录回放并恢复原激活音乐音源的断点状态
+  Future<void> stopVoiceMemoPlayback() async {
+    if (_playingMemoId == null) return;
+    _playingMemoId = null;
+    _memoPlaybackPosition = Duration.zero;
+    await playerEngine.pause();
+    await _restoreMusicTrackAfterMemo();
+    notifyListeners();
+  }
+
+  Future<void> _restoreMusicTrackAfterMemo() async {
+    final cur = playbackState;
+    final musicTrack = cur.currentTrack;
+    if (musicTrack != null) {
+      await playerEngine.loadTrack(
+        musicTrack,
+        initialPosition: cur.position,
+        autoPlay: false,
+      );
+      if (activeCapabilities.supportsPlaybackSpeed) {
+        await playerEngine.setSpeed(cur.speed);
+      }
+    }
+  }
+
+  /// 删除指定语音备忘录（同步清理 SQLite 记录与本地音频文件）
+  Future<void> deleteVoiceMemo(String memoId) async {
+    if (_playingMemoId == memoId) {
+      await stopVoiceMemoPlayback();
+    }
+    final idx = _memos.indexWhere((m) => m.id == memoId);
+    if (idx < 0) return;
+    final removed = _memos.removeAt(idx);
+    notifyListeners();
+
+    try {
+      await libraryStore.deleteVoiceMemo(memoId);
+    } catch (_) {}
+    await RecordVoiceRecorderEngine.removeFile(removed.filePath);
+  }
+
+  static List<double> _downsamplePeaks(
+    List<double> raw, {
+    required int targetCount,
+  }) {
+    if (raw.isEmpty) {
+      return const [0.28, 0.52, 0.76, 0.44, 0.68, 0.35, 0.60, 0.40];
+    }
+    if (raw.length <= targetCount) {
+      return List<double>.unmodifiable(raw);
+    }
+    final step = raw.length / targetCount;
+    return List<double>.generate(targetCount, (i) {
+      final idx = (i * step).floor().clamp(0, raw.length - 1);
+      return (raw[idx] * 100).round() / 100.0;
+    }, growable: false);
   }
 
   static String _formatSec(int sec) {
@@ -1607,8 +1874,10 @@ class PodController extends ChangeNotifier {
     _durSub.cancel();
     _playingSub.cancel();
     _completedSub.cancel();
+    _memoAmpSub.cancel();
     _sleepTimer?.cancel();
     _recordTimer?.cancel();
+    voiceRecorder.dispose();
     libraryStore.close();
     playerEngine.dispose();
     super.dispose();

@@ -44,6 +44,7 @@ dependencies:
   just_audio: ^0.10.6
   just_audio_windows: ^0.2.4
   audio_service: ^0.18.19
+  record: ^7.2.0
 
 dev_dependencies:
   flutter_test:

@@ -718,36 +718,9 @@ class _RightPreviewPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (controller.currentPage == PodPageType.voiceMemos) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                controller.isRecordingMemo ? Icons.mic : Icons.mic_none,
-                size: 46,
-                color: controller.isRecordingMemo ? skin.accent : skin.primaryText,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                controller.isRecordingMemo ? '正在录音...' : '语音备忘录',
-                style: TextStyle(
-                  color: skin.primaryText,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${controller.memos.length} 条本地录音',
-                style: TextStyle(color: skin.secondaryText, fontSize: 10.5),
-              ),
-            ],
-          ),
-        ),
-      );
+    if (controller.currentPage == PodPageType.voiceMemos ||
+        controller.currentPage == PodPageType.voiceMemoDetail) {
+      return _VoiceMemoPreviewPane(skin: skin, controller: controller);
     }
 
     final album = controller.playingAlbum;
@@ -778,6 +751,221 @@ class _RightPreviewPane extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// 语音备忘录右侧动态预览面板：展示实时录音计时振幅波形或选中录音回放进度波形
+class _VoiceMemoPreviewPane extends StatelessWidget {
+  final SkinModel skin;
+  final PodController controller;
+
+  const _VoiceMemoPreviewPane({required this.skin, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    if (controller.isRecordingMemo) {
+      final peaks = controller.liveRecordingPeaks.isEmpty
+          ? const [0.18, 0.35, 0.52, 0.28, 0.64, 0.42]
+          : controller.liveRecordingPeaks;
+      return Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: skin.accent.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '● REC · ${controller.memoRecordingFormat}',
+                style: TextStyle(
+                  color: skin.accent,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _fmtSec(controller.recordingSeconds),
+              style: TextStyle(
+                color: skin.primaryText,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 40,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _MemoBarsPainter(
+                  peaks: peaks,
+                  progress: 1.0,
+                  activeColor: skin.accent,
+                  inactiveColor: skin.divider,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '正在采样麦克风波形...',
+              style: TextStyle(color: skin.secondaryText, fontSize: 10),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final preview = controller.previewedMemo;
+    if (preview != null) {
+      final isPlayingThis = controller.playingMemoId == preview.id;
+      final totalMs = math.max(1, preview.duration.inMilliseconds);
+      final ratio = isPlayingThis
+          ? (controller.memoPlaybackPosition.inMilliseconds / totalMs)
+              .clamp(0.0, 1.0)
+          : 1.0;
+      final peaks = preview.waveformPeaks.isEmpty
+          ? const [0.30, 0.58, 0.82, 0.46, 0.68, 0.38, 0.54, 0.42]
+          : preview.waveformPeaks;
+
+      return Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              isPlayingThis ? Icons.graphic_eq : Icons.audiotrack_outlined,
+              size: 30,
+              color: isPlayingThis ? skin.accent : skin.primaryText,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              preview.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: skin.primaryText,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              '${preview.format} · ${preview.createdLabel}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: skin.secondaryText, fontSize: 10),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 34,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _MemoBarsPainter(
+                  peaks: peaks,
+                  progress: ratio,
+                  activeColor: isPlayingThis ? skin.accent : skin.primaryText,
+                  inactiveColor: skin.divider,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              isPlayingThis
+                  ? '${_fmtSec(controller.memoPlaybackPosition.inSeconds)} / ${preview.formattedDuration}'
+                  : preview.formattedDuration,
+              style: TextStyle(
+                color: isPlayingThis ? skin.accent : skin.secondaryText,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.mic_none, size: 44, color: skin.primaryText),
+            const SizedBox(height: 10),
+            Text(
+              '语音备忘录',
+              style: TextStyle(
+                color: skin.primaryText,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${controller.memos.length} 条录音 (${controller.memoRecordingFormat})',
+              style: TextStyle(color: skin.secondaryText, fontSize: 10.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _fmtSec(int sec) {
+    final m = (sec ~/ 60).toString().padLeft(2, '0');
+    final s = (sec % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+}
+
+class _MemoBarsPainter extends CustomPainter {
+  final List<double> peaks;
+  final double progress;
+  final Color activeColor;
+  final Color inactiveColor;
+
+  const _MemoBarsPainter({
+    required this.peaks,
+    required this.progress,
+    required this.activeColor,
+    required this.inactiveColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (peaks.isEmpty) return;
+    final count = peaks.length;
+    final step = size.width / count;
+    final barW = math.max(2.0, step * 0.52);
+    final activeIdx = (count * progress).round();
+
+    for (var i = 0; i < count; i++) {
+      final h = math.max(3.0, size.height * peaks[i].clamp(0.12, 1.0));
+      final x = i * step + (step - barW) / 2;
+      final y = (size.height - h) / 2;
+      final paint = Paint()
+        ..color = i <= activeIdx ? activeColor : inactiveColor;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, y, barW, h),
+          const Radius.circular(1.5),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MemoBarsPainter oldDelegate) {
+    return oldDelegate.peaks != peaks ||
+        oldDelegate.progress != progress ||
+        oldDelegate.activeColor != activeColor;
   }
 }
 
