@@ -53,21 +53,21 @@
 ## Phase 2：OpenSubsonic、Album Flow 与开放曲库
 
 ### 2.1 OpenSubsonic / Subsonic 适配器
-- [ ] 实现 Subsonic REST API 客户端（兼容 Navidrome / Gonic / OpenSubsonic 扩展）
-- [ ] 支持服务器配置页（URL、用户名、密码/Token 加盐认证、连通性测试）
-- [ ] 支持歌单/艺术家/专辑/歌曲分页浏览、LRC 歌词获取、离线下载缓存管理
-- [ ] 实现音源独立状态隔离：切换音源时各自保存独立的当前队列与断点进度
+- [x] 实现 Subsonic REST API 客户端（兼容 Navidrome / Gonic / OpenSubsonic 扩展）
+- [x] 支持服务器配置页（URL、用户名、密码/Token 加盐认证、连通性测试）
+- [x] 支持歌单/艺术家/专辑/歌曲分页浏览、LRC 歌词获取、离线下载缓存管理
+- [x] 实现音源独立状态隔离：切换音源时各自保存独立的当前队列与断点进度
 
 ### 2.2 Album Flow（Cover Flow 3D 视图）
-- [ ] 基于 Flutter `Transform`（`Matrix4` 透视矩阵）实现横向 3D 专辑封面流
-- [ ] 支持 Click Wheel 滑动快速翻动专辑、中心键翻转专辑查看曲目列表直接点播
-- [ ] 支持封面图片三级缓存（内存 / 磁盘 / 网络懒加载），保证千张专辑下 60fps 不卡顿
-- [ ] 支持 Album Flow 内快捷检索过滤
+- [x] 基于 Flutter `Transform`（`Matrix4` 透视矩阵）实现横向 3D 专辑封面流
+- [x] 支持 Click Wheel 滑动快速翻动专辑、中心键翻转专辑查看曲目列表直接点播
+- [x] 支持封面图片三级缓存（内存 / 磁盘 / 网络懒加载），保证千张专辑下 60fps 不卡顿
+- [x] 支持 Album Flow 内快捷检索过滤
 
 ### 2.3 开放曲库接入
-- [ ] **Internet Archive**：检索与流式播放公开音频档案
-- [ ] **Jamendo**：基于公开 API 浏览独立音乐曲库与电台流
-- [ ] **SoundCloud**：实现公开音频流与基础浏览适配（预留 Client ID 配置项）
+- [x] **Internet Archive**：检索与流式播放公开音频档案
+- [x] **Jamendo**：基于公开 API 浏览独立音乐曲库与电台流
+- [x] **SoundCloud**：实现公开音频流与基础浏览适配（预留 Client ID 配置项）
 
 ### Phase 2 验收标准
 - 成功连接本地/公网 Navidrome 服务器并流畅播放无损音乐与歌词。

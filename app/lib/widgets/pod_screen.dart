@@ -741,6 +741,9 @@ class _RightPreviewPane extends StatelessWidget {
         controller.currentPage == PodPageType.subsonicSettings) {
       return _SubsonicStatusPreviewPane(skin: skin, controller: controller);
     }
+    if (controller.currentPage == PodPageType.openSourceSettings) {
+      return _OpenSourcePreviewPane(skin: skin, controller: controller);
+    }
 
     final album = controller.playingAlbum;
     return Padding(
@@ -2134,6 +2137,103 @@ class _SubsonicStatusPreviewPane extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
+          ),
+          if (controller.lastScanMessage != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              controller.lastScanMessage!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: skin.accent, fontSize: 9),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 开放曲库（Internet Archive / Jamendo / SoundCloud）配置右侧状态预览卡片
+class _OpenSourcePreviewPane extends StatelessWidget {
+  final SkinModel skin;
+  final PodController controller;
+
+  const _OpenSourcePreviewPane({
+    required this.skin,
+    required this.controller,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final target =
+        controller.previewedOpenSource ?? AudioSourceType.internetArchive;
+    String statusLine;
+    String subLine;
+    if (target == AudioSourceType.internetArchive) {
+      statusLine = controller.internetArchiveAdapter.hasRemoteCatalog
+          ? '● 已同步公开音频档案'
+          : '● 免 Key 官方公开直连';
+      subLine = 'archive.org (MP3 / FLAC / OGG)';
+    } else if (target == AudioSourceType.jamendo) {
+      statusLine = controller.jamendoAdapter.isConfigured
+          ? '● Client ID 已就绪'
+          : '○ 待配置 Client ID';
+      subLine = '独立音乐曲库 + 24h 电台流';
+    } else {
+      statusLine = controller.soundCloudAdapter.isConfigured
+          ? '● Client ID 已就绪'
+          : '○ 预留 Client ID 配置';
+      subLine = 'SoundCloud 公开音频流适配';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: skin.accent.withValues(alpha: 0.14),
+              border: Border.all(
+                color: skin.accent.withValues(alpha: 0.35),
+                width: 1.2,
+              ),
+            ),
+            child: Icon(target.icon, size: 26, color: skin.accent),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            target.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: skin.primaryText,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            statusLine,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: skin.accent,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            subLine,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: skin.secondaryText, fontSize: 9.5),
           ),
           if (controller.lastScanMessage != null) ...[
             const SizedBox(height: 6),

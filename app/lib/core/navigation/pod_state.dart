@@ -6,6 +6,9 @@ import '../../features/voice_memos/voice_recorder_service.dart';
 import '../../sources/catalog_source_adapters.dart';
 import '../../sources/local/local_library_store.dart';
 import '../../sources/local/local_music_scanner.dart';
+import '../../sources/open/internet_archive_adapter.dart';
+import '../../sources/open/jamendo_source_adapter.dart';
+import '../../sources/open/soundcloud_source_adapter.dart';
 import '../../sources/subsonic/subsonic_auth.dart';
 import '../../sources/subsonic/subsonic_client.dart';
 import '../../sources/subsonic/subsonic_source_adapter.dart';
@@ -64,6 +67,7 @@ enum PodPageType {
   settings,
   sourceAccounts,
   subsonicSettings,
+  openSourceSettings,
   wheelTextInput,
   speedControl,
   skinPicker,
@@ -106,6 +110,9 @@ class PodController extends ChangeNotifier {
   final LocalLibraryStore libraryStore;
   final ArtworkCacheManager artworkCache;
   late final SubsonicSourceAdapter subsonicSourceAdapter;
+  late final InternetArchiveSourceAdapter internetArchiveAdapter;
+  late final JamendoSourceAdapter jamendoAdapter;
+  late final SoundCloudSourceAdapter soundCloudAdapter;
   late final LocalMusicScanner musicScanner;
   late final Map<AudioSourceType, AudioSourceAdapter> _adapters;
 
@@ -190,6 +197,9 @@ class PodController extends ChangeNotifier {
     VoiceRecorderEngine? voiceRecorder,
     LocalAudioSourceAdapter? localAdapter,
     SubsonicSourceAdapter? subsonicAdapter,
+    InternetArchiveSourceAdapter? internetArchiveAdapter,
+    JamendoSourceAdapter? jamendoAdapter,
+    SoundCloudSourceAdapter? soundCloudAdapter,
     LocalLibraryStore? libraryStore,
     ArtworkCacheManager? artworkCache,
     Map<AudioSourceType, AudioSourceAdapter>? adapters,
@@ -201,11 +211,20 @@ class PodController extends ChangeNotifier {
         artworkCache = artworkCache ?? ArtworkCacheManager.instance {
     subsonicSourceAdapter =
         subsonicAdapter ?? SubsonicSourceAdapter(store: this.libraryStore);
+    this.internetArchiveAdapter =
+        internetArchiveAdapter ?? InternetArchiveSourceAdapter();
+    this.jamendoAdapter =
+        jamendoAdapter ?? JamendoSourceAdapter(store: this.libraryStore);
+    this.soundCloudAdapter =
+        soundCloudAdapter ?? SoundCloudSourceAdapter(store: this.libraryStore);
     musicScanner = LocalMusicScanner(store: this.libraryStore);
     _adapters = adapters ??
         createDefaultSourceAdapters(
           localAdapter: localSourceAdapter,
           subsonicAdapter: subsonicSourceAdapter,
+          internetArchiveAdapter: this.internetArchiveAdapter,
+          jamendoAdapter: this.jamendoAdapter,
+          soundCloudAdapter: this.soundCloudAdapter,
           store: this.libraryStore,
         );
     _bindStreams();
@@ -316,6 +335,8 @@ class PodController extends ChangeNotifier {
       }
 
       await subsonicSourceAdapter.restorePersistedState();
+      await jamendoAdapter.restorePersistedState();
+      await soundCloudAdapter.restorePersistedState();
       await reloadSourceCatalog(AudioSourceType.subsonic, notify: false);
       await _restorePersistedSourceSessions();
     } catch (_) {
@@ -553,6 +574,77 @@ class PodController extends ChangeNotifier {
     await reloadSourceCatalog(AudioSourceType.subsonic, notify: false);
     _lastScanMessage = '已清空 Subsonic 离线音频缓存';
     notifyListeners();
+  }
+
+  /// 检索并同步 Internet Archive 公开音频档案
+  Future<String> syncInternetArchiveCatalog({String query = ''}) async {
+    _lastScanMessage = query.trim().isEmpty
+        ? '正在检索 Internet Archive 公开档案...'
+        : '正在检索 Archive "$query"...';
+    notifyListeners();
+    final msg = await internetArchiveAdapter.searchAndSync(query: query);
+    if (internetArchiveAdapter.hasRemoteCatalog) {
+      _playbackBySource.remove(AudioSourceType.internetArchive);
+      await reloadSourceCatalog(AudioSourceType.internetArchive, notify: false);
+    }
+    _lastScanMessage = msg;
+    notifyListeners();
+    return msg;
+  }
+
+  /// 配置 Jamendo Client ID
+  Future<void> configureJamendoClientId(String clientId) async {
+    await jamendoAdapter.updateClientId(clientId, persist: true);
+    _lastScanMessage = jamendoAdapter.isConfigured
+        ? '已保存 Jamendo Client ID'
+        : '已清空 Jamendo Client ID';
+    notifyListeners();
+  }
+
+  /// 同步 Jamendo 独立曲库与在线电台流
+  Future<String> syncJamendoCatalog({String query = ''}) async {
+    _lastScanMessage = '正在拉取 Jamendo 曲库与电台流...';
+    notifyListeners();
+    final msg = await jamendoAdapter.syncCatalogAndRadios(query: query);
+    if (jamendoAdapter.hasRemoteCatalog) {
+      _playbackBySource.remove(AudioSourceType.jamendo);
+      await reloadSourceCatalog(AudioSourceType.jamendo, notify: false);
+    }
+    _lastScanMessage = msg;
+    notifyListeners();
+    return msg;
+  }
+
+  /// 配置 SoundCloud Client ID
+  Future<void> configureSoundCloudClientId(String clientId) async {
+    await soundCloudAdapter.updateClientId(clientId, persist: true);
+    _lastScanMessage = soundCloudAdapter.isConfigured
+        ? '已保存 SoundCloud Client ID'
+        : '已清空 SoundCloud Client ID';
+    notifyListeners();
+  }
+
+  /// 同步 SoundCloud 公开音频流曲库
+  Future<String> syncSoundCloudCatalog({String query = ''}) async {
+    _lastScanMessage = '正在检索 SoundCloud 公开音频流...';
+    notifyListeners();
+    final msg = await soundCloudAdapter.syncPublicTracks(query: query);
+    if (soundCloudAdapter.hasRemoteCatalog) {
+      _playbackBySource.remove(AudioSourceType.soundcloud);
+      await reloadSourceCatalog(AudioSourceType.soundcloud, notify: false);
+    }
+    _lastScanMessage = msg;
+    notifyListeners();
+    return msg;
+  }
+
+  /// 当前正在配置的开放曲库目标（供右侧预览面板读取）
+  AudioSourceType? get previewedOpenSource {
+    if (currentPage == PodPageType.openSourceSettings) {
+      final ctx = _stack.last.contextData;
+      if (ctx is AudioSourceType) return ctx;
+    }
+    return null;
   }
 
   Future<void> _hydrateLyricsIfNeeded(TrackModel track) async {
@@ -1142,6 +1234,19 @@ class PodController extends ChangeNotifier {
               onSelect: () => _push(PodPageType.subsonicSettings, 'Navidrome 配置'),
             ),
           ],
+          if (_activeSource == AudioSourceType.internetArchive ||
+              _activeSource == AudioSourceType.jamendo ||
+              _activeSource == AudioSourceType.soundcloud) ...[
+            PodMenuItem(
+              title: '检索 / 同步在线曲库',
+              trailing: _activeSource.badge,
+              onSelect: () => _push(
+                PodPageType.openSourceSettings,
+                '${_activeSource.label} 配置',
+                contextData: _activeSource,
+              ),
+            ),
+          ],
           PodMenuItem(
             title: '播放队列',
             trailing: '${playbackState.queue.length}',
@@ -1571,9 +1676,159 @@ class PodController extends ChangeNotifier {
                 _push(PodPageType.subsonicSettings, 'Navidrome 配置'),
           ),
           PodMenuItem(
+            title: 'Internet Archive',
+            trailing: internetArchiveAdapter.hasRemoteCatalog ? '已同步' : '免Key公开',
+            onSelect: () => _push(
+              PodPageType.openSourceSettings,
+              'Archive 公开档案',
+              contextData: AudioSourceType.internetArchive,
+            ),
+          ),
+          PodMenuItem(
+            title: 'Jamendo 独立曲库与电台',
+            trailing: jamendoAdapter.isConfigured ? '已设ID' : 'Client ID',
+            onSelect: () => _push(
+              PodPageType.openSourceSettings,
+              'Jamendo 配置',
+              contextData: AudioSourceType.jamendo,
+            ),
+          ),
+          PodMenuItem(
+            title: 'SoundCloud 公开流',
+            trailing: soundCloudAdapter.isConfigured ? '已设ID' : 'Client ID',
+            onSelect: () => _push(
+              PodPageType.openSourceSettings,
+              'SoundCloud 配置',
+              contextData: AudioSourceType.soundcloud,
+            ),
+          ),
+          PodMenuItem(
             title: '切换当前激活音源',
             trailing: _activeSource.label,
             onSelect: () => _push(PodPageType.switchSource, '切换音源'),
+          ),
+        ];
+
+      case PodPageType.openSourceSettings:
+        final target = (frame.contextData as AudioSourceType?) ??
+            AudioSourceType.internetArchive;
+        if (target == AudioSourceType.internetArchive) {
+          return [
+            PodMenuItem(
+              title: internetArchiveAdapter.isSyncing
+                  ? '正在检索公开档案...'
+                  : '检索公开音频档案',
+              trailing: internetArchiveAdapter.activeQuery.isEmpty
+                  ? '输入关键词'
+                  : internetArchiveAdapter.activeQuery,
+              onSelect: () => openWheelTextInput(
+                title: '检索 Internet Archive',
+                hint: '如 jazz / ambient / classical / beethoven',
+                initialValue: internetArchiveAdapter.activeQuery,
+                onSubmitted: (q) async {
+                  await syncInternetArchiveCatalog(query: q);
+                  if (internetArchiveAdapter.hasRemoteCatalog) {
+                    await switchSource(AudioSourceType.internetArchive);
+                  }
+                },
+              ),
+            ),
+            PodMenuItem(
+              title: '一键加载热门公开档案',
+              trailing: '免 Key 直连',
+              hasChevron: false,
+              onSelect: () async {
+                await syncInternetArchiveCatalog();
+                if (internetArchiveAdapter.hasRemoteCatalog) {
+                  await switchSource(AudioSourceType.internetArchive);
+                }
+              },
+            ),
+          ];
+        }
+        if (target == AudioSourceType.jamendo) {
+          return [
+            PodMenuItem(
+              title: 'Client ID 配置',
+              trailing: jamendoAdapter.isConfigured ? '✓ 已配置' : '点击输入',
+              onSelect: () => openWheelTextInput(
+                title: 'Jamendo Client ID',
+                hint: '填写 developer.jamendo.com 应用 Client ID',
+                initialValue: jamendoAdapter.clientId,
+                onSubmitted: configureJamendoClientId,
+              ),
+            ),
+            PodMenuItem(
+              title: jamendoAdapter.isSyncing
+                  ? '正在拉取曲库与电台...'
+                  : '同步独立曲库与电台流',
+              trailing: jamendoAdapter.hasRemoteCatalog ? '已同步' : 'v3.0',
+              hasChevron: false,
+              onSelect: () async {
+                await syncJamendoCatalog();
+                if (jamendoAdapter.hasRemoteCatalog) {
+                  await switchSource(AudioSourceType.jamendo);
+                }
+              },
+            ),
+            PodMenuItem(
+              title: '按关键词检索 Jamendo',
+              trailing: jamendoAdapter.activeQuery,
+              onSelect: () => openWheelTextInput(
+                title: '检索 Jamendo 独立音乐',
+                hint: '输入曲名或风格关键字',
+                initialValue: jamendoAdapter.activeQuery,
+                onSubmitted: (q) async {
+                  await syncJamendoCatalog(query: q);
+                  if (jamendoAdapter.hasRemoteCatalog) {
+                    await switchSource(AudioSourceType.jamendo);
+                  }
+                },
+              ),
+            ),
+          ];
+        }
+        // SoundCloud 配置页
+        return [
+          PodMenuItem(
+            title: 'Client ID 配置',
+            trailing: soundCloudAdapter.isConfigured ? '✓ 已配置' : '点击输入',
+            onSelect: () => openWheelTextInput(
+              title: 'SoundCloud Client ID',
+              hint: '填写公开流访问 Client ID',
+              initialValue: soundCloudAdapter.clientId,
+              onSubmitted: configureSoundCloudClientId,
+            ),
+          ),
+          PodMenuItem(
+            title: soundCloudAdapter.isSyncing
+                ? '正在检索公开音频流...'
+                : '检索 SoundCloud 公开曲目',
+            trailing: soundCloudAdapter.activeQuery.isEmpty
+                ? 'lofi'
+                : soundCloudAdapter.activeQuery,
+            onSelect: () => openWheelTextInput(
+              title: '检索 SoundCloud',
+              hint: '输入关键词拉取公开音频流',
+              initialValue: soundCloudAdapter.activeQuery,
+              onSubmitted: (q) async {
+                await syncSoundCloudCatalog(query: q);
+                if (soundCloudAdapter.hasRemoteCatalog) {
+                  await switchSource(AudioSourceType.soundcloud);
+                }
+              },
+            ),
+          ),
+          PodMenuItem(
+            title: '一键加载推荐公开流',
+            trailing: soundCloudAdapter.hasRemoteCatalog ? '已加载' : '',
+            hasChevron: false,
+            onSelect: () async {
+              await syncSoundCloudCatalog();
+              if (soundCloudAdapter.hasRemoteCatalog) {
+                await switchSource(AudioSourceType.soundcloud);
+              }
+            },
           ),
         ];
 

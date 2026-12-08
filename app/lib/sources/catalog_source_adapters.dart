@@ -2,6 +2,9 @@ import 'dart:ui' show Color;
 import '../core/audio/audio_contracts.dart';
 import '../core/models/audio_models.dart';
 import 'local/local_library_store.dart';
+import 'open/internet_archive_adapter.dart';
+import 'open/jamendo_source_adapter.dart';
+import 'open/soundcloud_source_adapter.dart';
 import 'subsonic/subsonic_source_adapter.dart';
 
 /// 本地音乐音源适配器（支持文件夹浏览、本地扫描曲库注入与内置预置曲目兜底）
@@ -195,10 +198,16 @@ class PresetCatalogSourceAdapter extends AudioSourceAdapter {
 Map<AudioSourceType, AudioSourceAdapter> createDefaultSourceAdapters({
   LocalAudioSourceAdapter? localAdapter,
   SubsonicSourceAdapter? subsonicAdapter,
+  InternetArchiveSourceAdapter? internetArchiveAdapter,
+  JamendoSourceAdapter? jamendoAdapter,
+  SoundCloudSourceAdapter? soundCloudAdapter,
   LocalLibraryStore? store,
 }) {
   final local = localAdapter ?? LocalAudioSourceAdapter();
   final subsonic = subsonicAdapter ?? SubsonicSourceAdapter(store: store);
+  final archive = internetArchiveAdapter ?? InternetArchiveSourceAdapter();
+  final jamendo = jamendoAdapter ?? JamendoSourceAdapter(store: store);
+  final soundcloud = soundCloudAdapter ?? SoundCloudSourceAdapter(store: store);
   return {
     AudioSourceType.local: local,
     AudioSourceType.subsonic: subsonic,
@@ -244,71 +253,9 @@ Map<AudioSourceType, AudioSourceAdapter> createDefaultSourceAdapters({
         ),
       ),
     ),
-    AudioSourceType.soundcloud: PresetCatalogSourceAdapter(
-      sourceType: AudioSourceType.soundcloud,
-      capabilities: const SourceCapabilities(
-        canSearch: true,
-        supportsLyrics: false,
-        supportsPlaybackSpeed: true,
-      ),
-      albums: groupTracksIntoAlbums(
-        AudioSourceType.soundcloud,
-        _makeAlbumTracks(
-          source: AudioSourceType.soundcloud,
-          albumId: 'sc1',
-          albumTitle: 'Bedroom Beats Vol.1',
-          artist: 'Indie Waveform',
-          primary: const Color(0xFF9A3412),
-          secondary: const Color(0xFFFF5500),
-          titles: const ['Lo-Fi Rooftop', 'Tape Saturation', 'Cloud Demo'],
-        ),
-      ),
-    ),
-    AudioSourceType.jamendo: PresetCatalogSourceAdapter(
-      sourceType: AudioSourceType.jamendo,
-      capabilities: const SourceCapabilities(
-        canSearch: true,
-        supportsLyrics: false,
-        supportsPlaybackSpeed: true,
-      ),
-      albums: groupTracksIntoAlbums(
-        AudioSourceType.jamendo,
-        _makeAlbumTracks(
-          source: AudioSourceType.jamendo,
-          albumId: 'jm1',
-          albumTitle: 'Commons Instrumental',
-          artist: 'Jamendo Open Studio',
-          primary: const Color(0xFF0F766E),
-          secondary: const Color(0xFF2DD4BF),
-          titles: const ['Creative Horizon', 'Acoustic Commons'],
-        ),
-      ),
-    ),
-    AudioSourceType.internetArchive: PresetCatalogSourceAdapter(
-      sourceType: AudioSourceType.internetArchive,
-      capabilities: const SourceCapabilities(
-        canSearch: true,
-        supportsLyrics: false,
-        supportsOfflineCache: true,
-        supportsPlaybackSpeed: true,
-      ),
-      albums: groupTracksIntoAlbums(
-        AudioSourceType.internetArchive,
-        _makeAlbumTracks(
-          source: AudioSourceType.internetArchive,
-          albumId: 'oa1',
-          albumTitle: 'Public Domain Tapes',
-          artist: 'Internet Archive',
-          primary: const Color(0xFF78350F),
-          secondary: const Color(0xFFFBBF24),
-          titles: const [
-            '78rpm Vinyl Transfer',
-            'CC-BY Ambient',
-            'Radio Static',
-          ],
-        ),
-      ),
-    ),
+    AudioSourceType.soundcloud: soundcloud,
+    AudioSourceType.jamendo: jamendo,
+    AudioSourceType.internetArchive: archive,
   };
 }
 
