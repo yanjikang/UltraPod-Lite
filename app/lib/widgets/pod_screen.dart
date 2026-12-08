@@ -1,5 +1,6 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide RepeatMode;
+import '../core/audio/lrc_parser.dart';
 import '../core/navigation/pod_state.dart';
 import '../core/skin/skin_model.dart';
 
@@ -81,7 +82,7 @@ class PodScreen extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.38),
+                      color: skin.screenBezel.withValues(alpha: 0.55),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Row(
@@ -90,31 +91,70 @@ class PodScreen extends StatelessWidget {
                         Icon(
                           controller.isPlaying ? Icons.play_arrow : Icons.pause,
                           size: 12,
-                          color: Colors.white,
+                          color: skin.highlightText,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           controller.activeSource.badge,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: skin.highlightText,
                             fontSize: 9.5,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.5,
                           ),
                         ),
+                        if ((controller.speed - 1.0).abs() >= 0.05) ...[
+                          const SizedBox(width: 5),
+                          Text(
+                            '${controller.speed.toStringAsFixed(1)}x',
+                            style: TextStyle(
+                              color: skin.accent,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                        if (controller.sleepTimerLabel != '关闭') ...[
+                          const SizedBox(width: 5),
+                          Icon(Icons.bedtime, size: 10, color: skin.accent),
+                          const SizedBox(width: 2),
+                          Text(
+                            controller.sleepTimerLabel,
+                            style: TextStyle(
+                              color: skin.highlightText,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.38),
+                      color: skin.screenBezel.withValues(alpha: 0.55),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(
-                      Icons.battery_charging_full,
-                      size: 13,
-                      color: Colors.white,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (controller.playingTrack?.isFavorite == true) ...[
+                          Icon(Icons.favorite, size: 11, color: skin.accent),
+                          const SizedBox(width: 4),
+                        ],
+                        Icon(
+                          _repeatIcon(controller.repeatMode),
+                          size: 12,
+                          color: skin.highlightText,
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.battery_charging_full,
+                          size: 13,
+                          color: skin.highlightText,
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -135,6 +175,19 @@ class PodScreen extends StatelessWidget {
         return _NowPlayingView(skin: skin, controller: controller);
       default:
         return _SplitMenuView(skin: skin, controller: controller);
+    }
+  }
+
+  static IconData _repeatIcon(RepeatMode mode) {
+    switch (mode) {
+      case RepeatMode.sequential:
+        return Icons.trending_flat;
+      case RepeatMode.repeatAll:
+        return Icons.repeat;
+      case RepeatMode.repeatOne:
+        return Icons.repeat_one;
+      case RepeatMode.shuffle:
+        return Icons.shuffle;
     }
   }
 }
@@ -881,44 +934,12 @@ class _NowPlayingViewState extends State<_NowPlayingView>
             ),
           ),
         ),
-        // 歌词浮层（按中心键切换）
+        // LRC 同步歌词浮层（按第 1 次中心键切换）
         if (controller.showLyrics)
-          Container(
-            color: Colors.black.withValues(alpha: 0.58),
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'Click wheel spinning in the night',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.55),
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Lossless waves in monochrome light',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: skin.accent,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  '按中心键返回封面视图',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.55),
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _LyricsOverlay(skin: skin, controller: controller),
+        // 快捷播放控制面板 HUD（按第 2 次中心键切换：模式/0.1x-2.0x倍速/睡眠定时/收藏/队列）
+        if (controller.showNowPlayingControls)
+          _NowPlayingControlHud(skin: skin, controller: controller),
         // 左下角曲目信息 + 底部贯穿呼吸波形进度条
         Positioned(
           left: 16,
@@ -998,6 +1019,154 @@ class _NowPlayingViewState extends State<_NowPlayingView>
     final m = (s ~/ 60).toString().padLeft(2, '0');
     final r = (s % 60).toString().padLeft(2, '0');
     return '$m:$r';
+  }
+}
+
+class _LyricsOverlay extends StatelessWidget {
+  final SkinModel skin;
+  final PodController controller;
+
+  const _LyricsOverlay({required this.skin, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = LrcDocument.parse(controller.playingTrack?.lyrics);
+    final activeIdx = doc.activeIndexAt(controller.position);
+    final prevText = (activeIdx > 0 && activeIdx - 1 < doc.lines.length)
+        ? doc.lines[activeIdx - 1].text
+        : '';
+    final currText = (activeIdx >= 0 && activeIdx < doc.lines.length)
+        ? doc.lines[activeIdx].text
+        : '暂无歌词 · 转动转盘快进快退';
+    final nextText = (activeIdx >= 0 && activeIdx + 1 < doc.lines.length)
+        ? doc.lines[activeIdx + 1].text
+        : '再按中心键打开播放控制面板';
+
+    return Container(
+      color: skin.screenBezel.withValues(alpha: 0.72),
+      padding: const EdgeInsets.fromLTRB(20, 44, 20, 68),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (prevText.isNotEmpty)
+            Text(
+              prevText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: skin.highlightText.withValues(alpha: 0.52),
+                fontSize: 12.5,
+              ),
+            ),
+          const SizedBox(height: 10),
+          Text(
+            currText,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: skin.accent,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            nextText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: skin.highlightText.withValues(alpha: 0.55),
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NowPlayingControlHud extends StatelessWidget {
+  final SkinModel skin;
+  final PodController controller;
+
+  const _NowPlayingControlHud({required this.skin, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final controls = controller.nowPlayingControlItems();
+    final sel = controls.isEmpty
+        ? 0
+        : controller.nowPlayingControlIndex.clamp(0, controls.length - 1);
+
+    return Container(
+      color: skin.screenBezel.withValues(alpha: 0.78),
+      padding: const EdgeInsets.fromLTRB(16, 46, 16, 72),
+      child: Center(
+        child: Container(
+          decoration: BoxDecoration(
+            color: skin.statusBarBg.withValues(alpha: 0.94),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: skin.divider, width: 1),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ListView.builder(
+            shrinkWrap: true,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            itemCount: controls.length,
+            itemBuilder: (context, index) {
+              final item = controls[index];
+              final isSelected = index == sel;
+              return Container(
+                height: 27,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: isSelected
+                    ? BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [skin.highlightBg, skin.highlightBgBottom],
+                        ),
+                      )
+                    : null,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: isSelected
+                              ? skin.highlightText
+                              : skin.primaryText,
+                          fontSize: 12,
+                          fontWeight:
+                              isSelected ? FontWeight.w600 : FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                    if (item.trailing != null && item.trailing!.isNotEmpty)
+                      Text(
+                        item.trailing!,
+                        style: TextStyle(
+                          color: isSelected
+                              ? skin.highlightText
+                              : skin.secondaryText,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 }
 

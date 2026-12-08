@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'core/audio/just_audio_player_engine.dart';
 import 'core/input/pod_input_bus.dart';
 import 'core/navigation/pod_state.dart';
 import 'core/skin/skin_model.dart';
@@ -27,9 +28,12 @@ class _UltraPodLiteAppState extends State<UltraPodLiteApp> {
   @override
   void initState() {
     super.initState();
+    final audioEngine = JustAudioPlayerEngine();
+    audioEngine.initAudioService();
     _podController = PodController(
       inputBus: _inputBus,
       skinController: _skinController,
+      playerEngine: audioEngine,
     );
     _skinController.loadBuiltinSkins();
   }

@@ -60,24 +60,31 @@ class SimulatedPlayerEngine implements PlayerEngine {
   Duration _duration = const Duration(seconds: 228);
   bool _isPlaying = false;
   double _speed = 1.0;
+  final bool enableTicker;
   Timer? _ticker;
+  bool _disposed = false;
 
-  SimulatedPlayerEngine({bool enableTicker = true}) {
-    if (enableTicker) {
-      _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
-        if (!_isPlaying) return;
-        final deltaMs = (250 * _speed).round();
-        final nextPos = _position + Duration(milliseconds: deltaMs);
-        if (nextPos >= _duration) {
-          _position = _duration;
-          _positionCtrl.add(_position);
-          _completedCtrl.add(null);
-        } else {
-          _position = nextPos;
-          _positionCtrl.add(_position);
-        }
-      });
+  SimulatedPlayerEngine({this.enableTicker = true});
+
+  void _syncTicker() {
+    if (!enableTicker || !_isPlaying || _disposed) {
+      _ticker?.cancel();
+      _ticker = null;
+      return;
     }
+    _ticker ??= Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!_isPlaying || _disposed) return;
+      final deltaMs = (250 * _speed).round();
+      final nextPos = _position + Duration(milliseconds: deltaMs);
+      if (nextPos >= _duration) {
+        _position = _duration;
+        _positionCtrl.add(_position);
+        _completedCtrl.add(null);
+      } else {
+        _position = nextPos;
+        _positionCtrl.add(_position);
+      }
+    });
   }
 
   @override
@@ -98,11 +105,13 @@ class SimulatedPlayerEngine implements PlayerEngine {
     Duration initialPosition = Duration.zero,
     bool autoPlay = true,
   }) async {
+    if (_disposed) return;
     _duration = track.duration.inMilliseconds > 0
         ? track.duration
         : const Duration(seconds: 228);
     _position = initialPosition <= _duration ? initialPosition : Duration.zero;
     _isPlaying = autoPlay;
+    _syncTicker();
     _durationCtrl.add(_duration);
     _positionCtrl.add(_position);
     _playingCtrl.add(_isPlaying);
@@ -110,20 +119,26 @@ class SimulatedPlayerEngine implements PlayerEngine {
 
   @override
   Future<void> play() async {
+    if (_disposed) return;
     _isPlaying = true;
+    _syncTicker();
     _playingCtrl.add(true);
   }
 
   @override
   Future<void> pause() async {
+    if (_disposed) return;
     _isPlaying = false;
+    _syncTicker();
     _playingCtrl.add(false);
   }
 
   @override
   Future<void> stop() async {
+    if (_disposed) return;
     _isPlaying = false;
     _position = Duration.zero;
+    _syncTicker();
     _playingCtrl.add(false);
     _positionCtrl.add(_position);
   }
@@ -147,7 +162,9 @@ class SimulatedPlayerEngine implements PlayerEngine {
 
   @override
   Future<void> dispose() async {
+    _disposed = true;
     _ticker?.cancel();
+    _ticker = null;
     await _positionCtrl.close();
     await _durationCtrl.close();
     await _playingCtrl.close();

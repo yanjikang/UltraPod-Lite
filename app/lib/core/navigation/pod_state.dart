@@ -5,11 +5,32 @@ import '../../sources/catalog_source_adapters.dart';
 import '../../sources/local/local_library_store.dart';
 import '../../sources/local/local_music_scanner.dart';
 import '../audio/audio_contracts.dart';
+import '../audio/just_audio_player_engine.dart';
 import '../input/pod_input_bus.dart';
 import '../models/audio_models.dart';
 import '../skin/skin_model.dart';
 
 export '../models/audio_models.dart';
+
+/// 正在播放页面中心键三态浮层模式
+enum NowPlayingOverlayMode {
+  none,
+  lyrics,
+  controls,
+}
+
+/// 睡眠定时预设档位
+enum SleepTimerPreset {
+  off('关闭'),
+  min15('15 分钟'),
+  min30('30 分钟'),
+  min45('45 分钟'),
+  min60('60 分钟'),
+  endOfTrack('播完本曲');
+
+  final String label;
+  const SleepTimerPreset(this.label);
+}
 
 /// 菜单页面类型
 enum PodPageType {
@@ -29,7 +50,9 @@ enum PodPageType {
   voiceMemos,
   nowPlaying,
   queue,
+  queueTrackActions,
   settings,
+  speedControl,
   skinPicker,
 }
 
@@ -86,7 +109,13 @@ class PodController extends ChangeNotifier {
   bool _lastTransitionIsPush = true;
 
   AudioSourceType _activeSource = AudioSourceType.local;
-  bool _showLyrics = false;
+  NowPlayingOverlayMode _nowPlayingOverlay = NowPlayingOverlayMode.none;
+  int _nowPlayingControlIndex = 0;
+  bool _nowPlayingSpeedScrubLocked = false;
+
+  SleepTimerPreset _sleepPreset = SleepTimerPreset.off;
+  Timer? _sleepTimer;
+
   bool _isRecordingMemo = false;
   int _recordingSeconds = 0;
   Timer? _recordTimer;
@@ -146,6 +175,21 @@ class PodController extends ChangeNotifier {
   }
 
   void _bindStreams() {
+    final engine = playerEngine;
+    if (engine is JustAudioPlayerEngine) {
+      final cb = engine.mediaCallbacks;
+      cb.onPlay = () async {
+        if (!isPlaying) await togglePlayPause();
+      };
+      cb.onPause = () async {
+        if (isPlaying) await togglePlayPause();
+      };
+      cb.onSkipToNext = () => nextTrack();
+      cb.onSkipToPrevious = () => prevTrack();
+      cb.onSeek = (pos) => seekToPosition(pos);
+      cb.onSetSpeed = (spd) => setPlaybackSpeed(spd);
+    }
+
     _inputSub = inputBus.stream.listen(_handleInput);
     _posSub = playerEngine.positionStream.listen((pos) {
       final cur = playbackState;
@@ -375,7 +419,23 @@ class PodController extends ChangeNotifier {
       _playbackBySource[source] ?? PlaybackState(sourceType: source);
 
   bool get isPlaying => playbackState.isPlaying;
-  bool get showLyrics => _showLyrics;
+  NowPlayingOverlayMode get nowPlayingOverlay => _nowPlayingOverlay;
+  bool get showLyrics => _nowPlayingOverlay == NowPlayingOverlayMode.lyrics;
+  bool get showNowPlayingControls =>
+      _nowPlayingOverlay == NowPlayingOverlayMode.controls;
+  int get nowPlayingControlIndex => _nowPlayingControlIndex;
+  bool get isNowPlayingSpeedScrubLocked => _nowPlayingSpeedScrubLocked;
+  SleepTimerPreset get sleepPreset => _sleepPreset;
+  Duration? get sleepTimerRemaining => playbackState.sleepTimerRemaining;
+  bool get stopAfterCurrentTrack => playbackState.stopAfterCurrentTrack;
+
+  String get sleepTimerLabel {
+    if (playbackState.stopAfterCurrentTrack) return '本曲结束';
+    final rem = playbackState.sleepTimerRemaining;
+    if (rem != null && rem.inSeconds > 0) return _formatDuration(rem);
+    return '关闭';
+  }
+
   bool get isRecordingMemo => _isRecordingMemo;
   int get recordingSeconds => _recordingSeconds;
   double get progress => playbackState.progress;
@@ -455,7 +515,8 @@ class PodController extends ChangeNotifier {
     }
 
     _activeSource = target;
-    _showLyrics = false;
+    _nowPlayingOverlay = NowPlayingOverlayMode.none;
+    _nowPlayingSpeedScrubLocked = false;
 
     final targetState = playbackState;
     final targetTrack = targetState.currentTrack;
@@ -743,16 +804,85 @@ class PodController extends ChangeNotifier {
             ),
           ];
         }
-        return List.generate(q.length, (i) {
-          final track = q[i];
-          final isCur = i == playbackState.currentIndex;
-          return PodMenuItem(
-            title: '${isCur ? "▶ " : ""}${track.title}',
-            trailing: track.artist,
+        final canEdit = activeCapabilities.supportsQueueEdit;
+        return [
+          ...List.generate(q.length, (i) {
+            final track = q[i];
+            final isCur = i == playbackState.currentIndex;
+            return PodMenuItem(
+              title: '${isCur ? "▶ " : ""}${track.title}',
+              trailing: track.artist,
+              hasChevron: canEdit,
+              onSelect: () {
+                if (canEdit) {
+                  _push(
+                    PodPageType.queueTrackActions,
+                    track.title,
+                    contextData: i,
+                  );
+                } else {
+                  playQueue(q, startIndex: i, openNowPlaying: true);
+                }
+              },
+            );
+          }),
+          if (canEdit)
+            PodMenuItem(
+              title: '清空当前播放队列',
+              trailing: '${q.length} 首',
+              hasChevron: false,
+              onSelect: () {
+                clearQueue();
+              },
+            ),
+        ];
+
+      case PodPageType.queueTrackActions:
+        final idx = (frame.contextData as int?) ?? 0;
+        final q = playbackState.queue;
+        if (idx < 0 || idx >= q.length) {
+          return [
+            PodMenuItem(
+              title: '曲目已不在队列中',
+              hasChevron: false,
+              onSelect: _onMenu,
+            ),
+          ];
+        }
+        final target = q[idx];
+        return [
+          PodMenuItem(
+            title: '立即播放此曲',
             hasChevron: false,
-            onSelect: () => playQueue(q, startIndex: i, openNowPlaying: true),
-          );
-        });
+            onSelect: () {
+              _stack.removeLast();
+              playQueue(q, startIndex: idx, openNowPlaying: true);
+            },
+          ),
+          if (idx != playbackState.currentIndex && q.length > 1)
+            PodMenuItem(
+              title: '移至下一首播放',
+              hasChevron: false,
+              onSelect: () {
+                moveTrackToPlayNext(idx);
+                _onMenu();
+              },
+            ),
+          PodMenuItem(
+            title: target.isFavorite ? '取消红心收藏' : '加入红心收藏',
+            trailing: target.isFavorite ? '♥' : '♡',
+            hasChevron: false,
+            onSelect: () => toggleFavorite(target),
+          ),
+          PodMenuItem(
+            title: '从播放队列中移除',
+            hasChevron: false,
+            onSelect: () {
+              removeQueueTrackAt(idx);
+              _onMenu();
+            },
+          ),
+        ];
 
       case PodPageType.switchSource:
         return AudioSourceType.values.map((src) {
@@ -813,16 +943,52 @@ class PodController extends ChangeNotifier {
             onSelect: cycleRepeatMode,
           ),
           PodMenuItem(
-            title: '播放倍速',
+            title: '播放倍速 (0.1x–2.0x)',
             trailing: activeCapabilities.supportsPlaybackSpeed
                 ? '${speed.toStringAsFixed(1)}x'
                 : '不支持',
-            hasChevron: false,
+            hasChevron: activeCapabilities.supportsPlaybackSpeed,
             onSelect: () {
               if (!activeCapabilities.supportsPlaybackSpeed) return;
-              final next = speed >= 2.0 ? 0.5 : (speed + 0.5);
-              setPlaybackSpeed(next);
+              _push(PodPageType.speedControl, '播放倍速');
             },
+          ),
+          PodMenuItem(
+            title: '睡眠定时',
+            trailing: sleepTimerLabel,
+            hasChevron: false,
+            onSelect: cycleSleepTimer,
+          ),
+        ];
+
+      case PodPageType.speedControl:
+        const presets = [0.5, 0.8, 1.0, 1.2, 1.5, 2.0];
+        return [
+          PodMenuItem(
+            title: '加速 (+0.1x)',
+            trailing: '${speed.toStringAsFixed(1)}x',
+            hasChevron: false,
+            onSelect: () => adjustPlaybackSpeedByStep(1),
+          ),
+          PodMenuItem(
+            title: '减速 (-0.1x)',
+            trailing: '${speed.toStringAsFixed(1)}x',
+            hasChevron: false,
+            onSelect: () => adjustPlaybackSpeedByStep(-1),
+          ),
+          PodMenuItem(
+            title: '重置标准倍速 (1.0x)',
+            trailing: (speed - 1.0).abs() < 0.05 ? '✓' : '',
+            hasChevron: false,
+            onSelect: () => setPlaybackSpeed(1.0),
+          ),
+          ...presets.map(
+            (p) => PodMenuItem(
+              title: '预设 ${p.toStringAsFixed(1)}x',
+              trailing: (speed - p).abs() < 0.05 ? '✓' : '',
+              hasChevron: false,
+              onSelect: () => setPlaybackSpeed(p),
+            ),
           ),
         ];
 
@@ -879,6 +1045,61 @@ class PodController extends ChangeNotifier {
     }
   }
 
+  /// Now Playing 快捷控制浮层（中心键进入）的盲操菜单项
+  List<PodMenuItem> nowPlayingControlItems() {
+    final track = playingTrack;
+    final canSpeed = activeCapabilities.supportsPlaybackSpeed;
+    return [
+      PodMenuItem(
+        title: '播放模式',
+        trailing: repeatMode.label,
+        hasChevron: false,
+        onSelect: cycleRepeatMode,
+      ),
+      PodMenuItem(
+        title: _nowPlayingSpeedScrubLocked ? '● 转盘精调倍速中' : '播放倍速 (0.1x–2.0x)',
+        trailing: canSpeed ? '${speed.toStringAsFixed(1)}x' : '不支持',
+        hasChevron: false,
+        onSelect: () {
+          if (!canSpeed) return;
+          _nowPlayingSpeedScrubLocked = !_nowPlayingSpeedScrubLocked;
+          notifyListeners();
+        },
+      ),
+      PodMenuItem(
+        title: '睡眠定时',
+        trailing: sleepTimerLabel,
+        hasChevron: false,
+        onSelect: cycleSleepTimer,
+      ),
+      if (track != null)
+        PodMenuItem(
+          title: '红心收藏',
+          trailing: track.isFavorite ? '♥ 已收藏' : '♡ 收藏',
+          hasChevron: false,
+          onSelect: () => toggleFavorite(track),
+        ),
+      PodMenuItem(
+        title: '播放队列管理',
+        trailing: '${playbackState.queue.length} 首',
+        onSelect: () {
+          _nowPlayingSpeedScrubLocked = false;
+          _nowPlayingOverlay = NowPlayingOverlayMode.none;
+          _push(PodPageType.queue, '播放队列');
+        },
+      ),
+      PodMenuItem(
+        title: '返回封面视图',
+        hasChevron: false,
+        onSelect: () {
+          _nowPlayingSpeedScrubLocked = false;
+          _nowPlayingOverlay = NowPlayingOverlayMode.none;
+          notifyListeners();
+        },
+      ),
+    ];
+  }
+
   /// 装载并播放指定曲目队列（写入当前激活音源的独立会话）
   Future<void> playQueue(
     List<TrackModel> tracks, {
@@ -916,6 +1137,80 @@ class PodController extends ChangeNotifier {
     }
   }
 
+  /// 从当前激活音源队列移除指定下标曲目
+  Future<void> removeQueueTrackAt(int index) async {
+    if (!activeCapabilities.supportsQueueEdit) return;
+    final cur = playbackState;
+    if (index < 0 || index >= cur.queue.length) return;
+
+    final updated = List<TrackModel>.from(cur.queue)..removeAt(index);
+    if (updated.isEmpty) {
+      await clearQueue();
+      return;
+    }
+
+    final removedCurrent = index == cur.currentIndex;
+    var nextIdx = cur.currentIndex;
+    if (index < cur.currentIndex) {
+      nextIdx = cur.currentIndex - 1;
+    } else if (nextIdx >= updated.length) {
+      nextIdx = 0;
+    }
+
+    _playbackBySource[_activeSource] = cur.copyWith(
+      queue: List<TrackModel>.unmodifiable(updated),
+      currentIndex: nextIdx,
+      shuffledOrder: _buildShuffledOrder(updated.length, anchorIndex: nextIdx),
+    );
+    if (removedCurrent) {
+      await _jumpToQueueIndex(nextIdx, autoPlay: cur.isPlaying);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// 将队列中某首曲目移至当前播放曲目之后（下一首播放）
+  void moveTrackToPlayNext(int index) {
+    if (!activeCapabilities.supportsQueueEdit) return;
+    final cur = playbackState;
+    if (index < 0 ||
+        index >= cur.queue.length ||
+        index == cur.currentIndex ||
+        cur.queue.length <= 1) {
+      return;
+    }
+
+    final list = List<TrackModel>.from(cur.queue);
+    final moving = list.removeAt(index);
+    var curIdx = cur.currentIndex;
+    if (index < curIdx) {
+      curIdx--;
+    }
+    final insertPos = (curIdx + 1).clamp(0, list.length);
+    list.insert(insertPos, moving);
+
+    _playbackBySource[_activeSource] = cur.copyWith(
+      queue: List<TrackModel>.unmodifiable(list),
+      currentIndex: curIdx,
+      shuffledOrder: _buildShuffledOrder(list.length, anchorIndex: curIdx),
+    );
+    notifyListeners();
+  }
+
+  /// 清空当前激活音源播放队列并停止播放
+  Future<void> clearQueue() async {
+    if (!activeCapabilities.supportsQueueEdit) return;
+    _playbackBySource[_activeSource] = playbackState.copyWith(
+      queue: const [],
+      currentIndex: 0,
+      isPlaying: false,
+      position: Duration.zero,
+      shuffledOrder: const [],
+    );
+    await playerEngine.stop();
+    notifyListeners();
+  }
+
   void cycleRepeatMode() {
     final cur = playbackState;
     final nextMode =
@@ -938,15 +1233,99 @@ class PodController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 按 0.1x 步进调节播放倍速（完整覆盖 0.1x–2.0x）
+  Future<void> adjustPlaybackSpeedByStep(int deltaSteps) {
+    return setPlaybackSpeed(speed + deltaSteps * 0.1);
+  }
+
+  /// 循环切换睡眠定时档位（关闭 / 15m / 30m / 45m / 60m / 播完本曲）
+  void cycleSleepTimer() {
+    final nextIdx = (_sleepPreset.index + 1) % SleepTimerPreset.values.length;
+    final preset = SleepTimerPreset.values[nextIdx];
+    _sleepPreset = preset;
+    switch (preset) {
+      case SleepTimerPreset.off:
+        setSleepTimer(null);
+        break;
+      case SleepTimerPreset.min15:
+        setSleepTimer(const Duration(minutes: 15));
+        break;
+      case SleepTimerPreset.min30:
+        setSleepTimer(const Duration(minutes: 30));
+        break;
+      case SleepTimerPreset.min45:
+        setSleepTimer(const Duration(minutes: 45));
+        break;
+      case SleepTimerPreset.min60:
+        setSleepTimer(const Duration(minutes: 60));
+        break;
+      case SleepTimerPreset.endOfTrack:
+        setSleepTimer(null, stopAfterTrack: true);
+        break;
+    }
+  }
+
+  /// 设置自定义睡眠定时器或本曲结束自动暂停
+  void setSleepTimer(Duration? duration, {bool stopAfterTrack = false}) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+
+    if (duration == null && !stopAfterTrack) {
+      _sleepPreset = SleepTimerPreset.off;
+    }
+
+    _playbackBySource[_activeSource] = playbackState.copyWith(
+      sleepTimerRemaining: duration,
+      stopAfterCurrentTrack: stopAfterTrack,
+    );
+
+    if (duration != null && duration.inSeconds > 0) {
+      _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) async {
+        final rem = playbackState.sleepTimerRemaining;
+        if (rem == null) {
+          timer.cancel();
+          return;
+        }
+        final nextSec = rem.inSeconds - 1;
+        if (nextSec <= 0) {
+          timer.cancel();
+          _sleepTimer = null;
+          _sleepPreset = SleepTimerPreset.off;
+          _playbackBySource[_activeSource] = playbackState.copyWith(
+            sleepTimerRemaining: null,
+            stopAfterCurrentTrack: false,
+            isPlaying: false,
+          );
+          await playerEngine.pause();
+          notifyListeners();
+        } else {
+          _playbackBySource[_activeSource] = playbackState.copyWith(
+            sleepTimerRemaining: Duration(seconds: nextSec),
+          );
+          notifyListeners();
+        }
+      });
+    }
+    notifyListeners();
+  }
+
+  Future<void> seekToPosition(Duration targetPos) async {
+    final totalMs = duration.inMilliseconds;
+    final clampedMs =
+        totalMs > 0 ? targetPos.inMilliseconds.clamp(0, totalMs) : 0;
+    final safePos = Duration(milliseconds: clampedMs);
+    _playbackBySource[_activeSource] =
+        playbackState.copyWith(position: safePos);
+    notifyListeners();
+    await playerEngine.seek(safePos);
+  }
+
   Future<void> seekByFractionDelta(double fractionDelta) async {
     final totalMs = duration.inMilliseconds;
     if (totalMs <= 0) return;
     final nextProgress = (progress + fractionDelta).clamp(0.0, 0.995);
     final targetPos = Duration(milliseconds: (totalMs * nextProgress).round());
-    _playbackBySource[_activeSource] =
-        playbackState.copyWith(position: targetPos);
-    notifyListeners();
-    await playerEngine.seek(targetPos);
+    await seekToPosition(targetPos);
   }
 
   Future<void> togglePlayPause() async {
@@ -1010,6 +1389,19 @@ class PodController extends ChangeNotifier {
       return;
     }
     if (currentPage == PodPageType.nowPlaying) {
+      if (_nowPlayingOverlay == NowPlayingOverlayMode.controls) {
+        if (_nowPlayingSpeedScrubLocked) {
+          adjustPlaybackSpeedByStep(delta);
+        } else {
+          final controls = nowPlayingControlItems();
+          if (controls.isNotEmpty) {
+            _nowPlayingControlIndex =
+                (_nowPlayingControlIndex + delta).clamp(0, controls.length - 1);
+            notifyListeners();
+          }
+        }
+        return;
+      }
       seekByFractionDelta(delta * 0.04);
       return;
     }
@@ -1030,8 +1422,23 @@ class PodController extends ChangeNotifier {
       return;
     }
     if (currentPage == PodPageType.nowPlaying) {
-      _showLyrics = !_showLyrics;
-      notifyListeners();
+      if (_nowPlayingOverlay == NowPlayingOverlayMode.none) {
+        _nowPlayingOverlay = NowPlayingOverlayMode.lyrics;
+        notifyListeners();
+        return;
+      }
+      if (_nowPlayingOverlay == NowPlayingOverlayMode.lyrics) {
+        _nowPlayingOverlay = NowPlayingOverlayMode.controls;
+        _nowPlayingControlIndex = 0;
+        _nowPlayingSpeedScrubLocked = false;
+        notifyListeners();
+        return;
+      }
+      final controls = nowPlayingControlItems();
+      if (controls.isNotEmpty) {
+        final idx = _nowPlayingControlIndex.clamp(0, controls.length - 1);
+        controls[idx].onSelect();
+      }
       return;
     }
     final items = currentItems();
@@ -1041,6 +1448,16 @@ class PodController extends ChangeNotifier {
   }
 
   void _onMenu() {
+    if (currentPage == PodPageType.nowPlaying &&
+        _nowPlayingOverlay != NowPlayingOverlayMode.none) {
+      if (_nowPlayingSpeedScrubLocked) {
+        _nowPlayingSpeedScrubLocked = false;
+      } else {
+        _nowPlayingOverlay = NowPlayingOverlayMode.none;
+      }
+      notifyListeners();
+      return;
+    }
     if (_stack.length > 1) {
       _lastTransitionIsPush = false;
       _stack.removeLast();
@@ -1059,6 +1476,16 @@ class PodController extends ChangeNotifier {
   Future<void> _onTrackCompleted() async {
     final cur = playbackState;
     if (cur.queue.isEmpty) return;
+    if (cur.stopAfterCurrentTrack) {
+      _sleepPreset = SleepTimerPreset.off;
+      _playbackBySource[_activeSource] = cur.copyWith(
+        stopAfterCurrentTrack: false,
+        isPlaying: false,
+      );
+      await playerEngine.pause();
+      notifyListeners();
+      return;
+    }
     if (cur.repeatMode == RepeatMode.repeatOne) {
       await _jumpToQueueIndex(cur.currentIndex, autoPlay: true);
       return;
@@ -1180,6 +1607,7 @@ class PodController extends ChangeNotifier {
     _durSub.cancel();
     _playingSub.cancel();
     _completedSub.cancel();
+    _sleepTimer?.cancel();
     _recordTimer?.cancel();
     libraryStore.close();
     playerEngine.dispose();

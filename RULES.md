@@ -124,6 +124,7 @@
 
 | 完成时间 (Time) | 任务模块 (Scope) | Git Commit 记录 | 核心交付内容与修改文件 (Deliverables) | 状态 |
 | --- | --- | --- | --- | --- |
+| `2026-12-08 11:18` | 音频播放引擎与正在播放完整控制 (`audio`) | `feat(audio): integrate just_audio, audio_service and full Now Playing controls` | 接入 `just_audio`/`just_audio_windows`/`audio_service`（含 Android/iOS 后台与锁屏媒体配置），实现 LRC 时间轴歌词同步、中心键三态 HUD、播放队列增删移、睡眠定时倒计时暂停及 `0.1x–2.0x` 全范围转盘精调倍速，新增测试 | 已完成 |
 | `2026-12-08 11:05` | 本地音乐扫描与 SQLite 缓存 (`audio`) | `feat(audio): add local music scanner, pure-Dart tag parser and SQLite index store` | 引入 `sqflite`/`sqflite_common_ffi`，实现纯 Dart MP3(ID3v2/APIC)/FLAC(STREAMINFO/Vorbis/PICTURE)/M4A(ilst/covr)/WAV 标签与封面解析器、目录递归扫描及 SQLite 索引缓存，新增 4 项解析与数据库测试 | 已完成 |
 | `2026-12-08 10:56` | `.upskin` 皮肤包本地导入 (`skin`) | `feat(skin): implement .upskin zip importer with custom textures and persistence` | 引入 `archive` 与 `file_picker`，实现 `.upskin` (ZIP) 解析器（支持 `skin.json`、机身/转盘贴图纹理、动态字体加载与本地持久化恢复），接入设置盲操菜单与单元测试 | 已完成 |
 | `2026-12-08 10:47` | 核心数据模型与多音源隔离 (`audio`) | `feat(audio): define core audio models, contracts and per-source state isolation` | 定义 `TrackModel`/`AlbumModel`/`ArtistModel`/`PlaylistModel`/`PlaybackState`/`VoiceMemoModel` 与 `AudioSourceAdapter`/`PlayerEngine`/`VoiceRecorderEngine` 契约，重构 `PodController` 实现 7 大音源独立队列、断点进度与收藏隔离，新增单元测试 | 已完成 |
