@@ -181,6 +181,8 @@ class PodScreen extends StatelessWidget {
         return _AlbumFlowView(skin: skin, controller: controller);
       case PodPageType.nowPlaying:
         return _NowPlayingView(skin: skin, controller: controller);
+      case PodPageType.wheelTextInput:
+        return _WheelTextInputView(skin: skin, controller: controller);
       default:
         return _SplitMenuView(skin: skin, controller: controller);
     }
@@ -729,6 +731,10 @@ class _RightPreviewPane extends StatelessWidget {
     if (controller.currentPage == PodPageType.voiceMemos ||
         controller.currentPage == PodPageType.voiceMemoDetail) {
       return _VoiceMemoPreviewPane(skin: skin, controller: controller);
+    }
+    if (controller.currentPage == PodPageType.sourceAccounts ||
+        controller.currentPage == PodPageType.subsonicSettings) {
+      return _SubsonicStatusPreviewPane(skin: skin, controller: controller);
     }
 
     final album = controller.playingAlbum;
@@ -1526,6 +1532,400 @@ class _AlbumArtBox extends StatelessWidget {
         size: size * 0.48,
         color: Colors.white.withValues(alpha: 0.85),
       ),
+    );
+  }
+}
+
+/// Navidrome / OpenSubsonic 服务器状态与离线缓存右侧动态预览窗
+class _SubsonicStatusPreviewPane extends StatelessWidget {
+  final SkinModel skin;
+  final PodController controller;
+
+  const _SubsonicStatusPreviewPane({
+    required this.skin,
+    required this.controller,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final adapter = controller.subsonicSourceAdapter;
+    final cfg = adapter.config;
+    final ping = adapter.lastPingResult;
+    final cache = adapter.offlineCache;
+
+    final statusLabel = ping != null
+        ? (ping.ok ? '● 在线 (${ping.serverType})' : '● 连接异常')
+        : (cfg.isConfigured ? '● 待测试凭证' : '○ 未配置服务器');
+
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 54,
+            height: 54,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: skin.accent.withValues(alpha: 0.14),
+              border: Border.all(
+                color: skin.accent.withValues(alpha: 0.35),
+                width: 1.2,
+              ),
+            ),
+            child: Icon(
+              Icons.dns_rounded,
+              size: 28,
+              color: skin.accent,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            statusLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: (ping?.ok == true) ? skin.accent : skin.primaryText,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            cfg.serverUrl.isEmpty ? '支持 Navidrome / Gonic' : cfg.normalizedBaseUrl,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: skin.secondaryText, fontSize: 9.5),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '认证: ${cfg.maskedTokenSummary}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: skin.secondaryText, fontSize: 9),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: skin.statusBarBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: skin.divider, width: 0.8),
+            ),
+            child: Text(
+              '离线缓存: ${cache.cachedTrackCount} 首 (${cache.formattedSize})',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: skin.primaryText,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (controller.lastScanMessage != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              controller.lastScanMessage!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: skin.accent, fontSize: 9),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 屏内经典 iPod 转盘字符选择器 + 原生键盘弹窗双模输入组件
+class _WheelTextInputView extends StatefulWidget {
+  final SkinModel skin;
+  final PodController controller;
+
+  const _WheelTextInputView({
+    required this.skin,
+    required this.controller,
+  });
+
+  @override
+  State<_WheelTextInputView> createState() => _WheelTextInputViewState();
+}
+
+class _WheelTextInputViewState extends State<_WheelTextInputView> {
+  bool _dialogShowing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkNativeDialog());
+  }
+
+  @override
+  void didUpdateWidget(covariant _WheelTextInputView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkNativeDialog());
+  }
+
+  Future<void> _checkNativeDialog() async {
+    if (!mounted || _dialogShowing) return;
+    final session = widget.controller.wheelInputSession;
+    if (session == null || !session.requestNativeDialog) return;
+
+    widget.controller.acknowledgeNativeInputDialogRequest();
+    _dialogShowing = true;
+    final skin = widget.skin;
+
+    try {
+      final submitted = await showDialog<String>(
+        context: context,
+        builder: (ctx) => _NativeTextInputDialog(
+          skin: skin,
+          session: session,
+        ),
+      );
+
+      if (submitted != null && mounted) {
+        await widget.controller.submitNativeWheelTextInput(submitted);
+      }
+    } finally {
+      _dialogShowing = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = widget.skin;
+    final session = widget.controller.wheelInputSession;
+    if (session == null) {
+      return const SizedBox.shrink();
+    }
+
+    final tokens = session.tokens;
+    final cur = session.cursorIndex.clamp(0, tokens.length - 1);
+
+    // 提取当前焦点附近的环形滚动字符窗口（共 9 个可见槽位）
+    const halfWindow = 4;
+    final visibleIndices = <int>[
+      for (var offset = -halfWindow; offset <= halfWindow; offset++)
+        ((cur + offset) % tokens.length + tokens.length) % tokens.length,
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            session.hint,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: skin.secondaryText, fontSize: 10),
+          ),
+          const SizedBox(height: 6),
+          // 顶部实时输入栏（点击可直接唤起系统原生输入框粘贴 URL/密码）
+          GestureDetector(
+            onTap: widget.controller.triggerNativeKeyboardForActiveInput,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: skin.statusBarBg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: skin.accent.withValues(alpha: 0.65)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      session.displayText.isEmpty
+                          ? '转动转盘选字，或点此打开系统键盘...'
+                          : '${session.displayText}▍',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: session.displayText.isEmpty
+                            ? skin.secondaryText
+                            : skin.primaryText,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(Icons.keyboard_alt_outlined, size: 15, color: skin.accent),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          // 中央 iPod 经典横向字符滚轮带
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: const NeverScrollableScrollPhysics(),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(visibleIndices.length, (slot) {
+                    final tokenIdx = visibleIndices[slot];
+                    final token = tokens[tokenIdx];
+                    final isCenter = slot == halfWindow;
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 120),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCenter ? 11 : 7,
+                        vertical: isCenter ? 8 : 5,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: isCenter
+                            ? LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [skin.highlightBg, skin.highlightBgBottom],
+                              )
+                            : null,
+                        color: isCenter ? null : skin.statusBarBg,
+                        borderRadius: BorderRadius.circular(isCenter ? 9 : 6),
+                        border: Border.all(
+                          color: isCenter ? skin.accent : skin.divider,
+                          width: isCenter ? 1.3 : 0.8,
+                        ),
+                      ),
+                      child: Text(
+                        token.label,
+                        style: TextStyle(
+                          color: isCenter ? skin.highlightText : skin.primaryText,
+                          fontSize: isCenter ? 13.5 : 11,
+                          fontWeight:
+                              isCenter ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          // 底部快捷功能条与操作提示
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  '焦点: ${tokens[cur].label}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: skin.accent,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '中心键输入 · ▶‖ 完成 · MENU 返回',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: skin.secondaryText, fontSize: 9.5),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NativeTextInputDialog extends StatefulWidget {
+  final SkinModel skin;
+  final WheelTextInputSession session;
+
+  const _NativeTextInputDialog({
+    required this.skin,
+    required this.session,
+  });
+
+  @override
+  State<_NativeTextInputDialog> createState() => _NativeTextInputDialogState();
+}
+
+class _NativeTextInputDialogState extends State<_NativeTextInputDialog> {
+  late final TextEditingController _textCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _textCtrl = TextEditingController(text: widget.session.text);
+  }
+
+  @override
+  void dispose() {
+    _textCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = widget.skin;
+    final session = widget.session;
+    return AlertDialog(
+      backgroundColor: skin.statusBarBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: skin.divider),
+      ),
+      title: Text(
+        session.title,
+        style: TextStyle(
+          color: skin.primaryText,
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      content: TextField(
+        controller: _textCtrl,
+        autofocus: true,
+        obscureText: session.obscureText,
+        style: TextStyle(color: skin.primaryText, fontSize: 13.5),
+        decoration: InputDecoration(
+          hintText: session.hint,
+          hintStyle: TextStyle(color: skin.secondaryText, fontSize: 12),
+          enabledBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: skin.divider),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: skin.accent, width: 1.4),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          isDense: true,
+        ),
+        onSubmitted: (val) => Navigator.of(context).pop(val),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            '取消',
+            style: TextStyle(color: skin.secondaryText),
+          ),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: skin.highlightBg,
+            foregroundColor: skin.highlightText,
+          ),
+          onPressed: () => Navigator.of(context).pop(_textCtrl.text),
+          child: const Text('确定'),
+        ),
+      ],
     );
   }
 }

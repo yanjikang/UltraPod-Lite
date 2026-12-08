@@ -12,6 +12,7 @@ LocalLibraryStore createLocalLibraryStore({String? overrideDbPath}) =>
 class SqliteLocalLibraryStore implements LocalLibraryStore {
   final String? overrideDbPath;
   Database? _db;
+  Future<void>? _closingFuture;
   static bool _ffiInitialized = false;
 
   SqliteLocalLibraryStore({this.overrideDbPath});
@@ -25,6 +26,28 @@ class SqliteLocalLibraryStore implements LocalLibraryStore {
       return databaseFactoryFfi;
     }
     return databaseFactory;
+  }
+
+  Future<void> _ensurePhase2Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_kv_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS offline_audio_cache (
+        track_id TEXT PRIMARY KEY,
+        source_type TEXT NOT NULL,
+        local_path TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL DEFAULT 0,
+        cached_at INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_offline_cache_source ON offline_audio_cache(source_type)',
+    );
   }
 
   @override
@@ -49,7 +72,7 @@ class SqliteLocalLibraryStore implements LocalLibraryStore {
     _db = await factory.openDatabase(
       targetPath,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onCreate: (db, _) async {
           await db.execute('''
             CREATE TABLE local_tracks (
@@ -95,6 +118,12 @@ class SqliteLocalLibraryStore implements LocalLibraryStore {
               waveform_json TEXT NOT NULL
             )
           ''');
+          await _ensurePhase2Tables(db);
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await _ensurePhase2Tables(db);
+          }
         },
       ),
     );
@@ -210,9 +239,100 @@ class SqliteLocalLibraryStore implements LocalLibraryStore {
   }
 
   @override
+  Future<String?> loadSetting(String key) async {
+    final db = await _ensureDb();
+    final rows = await db.query(
+      'app_kv_settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['value'] as String?;
+  }
+
+  @override
+  Future<void> saveSetting(String key, String? value) async {
+    final db = await _ensureDb();
+    if (value == null) {
+      await db.delete('app_kv_settings', where: 'key = ?', whereArgs: [key]);
+      return;
+    }
+    await db.insert(
+      'app_kv_settings',
+      {
+        'key': key,
+        'value': value,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<List<OfflineTrackCacheEntry>> loadOfflineCacheEntries(
+    AudioSourceType sourceType,
+  ) async {
+    final db = await _ensureDb();
+    final rows = await db.query(
+      'offline_audio_cache',
+      where: 'source_type = ?',
+      whereArgs: [sourceType.name],
+      orderBy: 'cached_at DESC',
+    );
+    return rows.map((row) {
+      return OfflineTrackCacheEntry(
+        trackId: (row['track_id'] as String?) ?? '',
+        sourceType: AudioSourceType.fromName(row['source_type'] as String?),
+        localPath: (row['local_path'] as String?) ?? '',
+        sizeBytes: (row['size_bytes'] as num?)?.toInt() ?? 0,
+        cachedAtMs: (row['cached_at'] as num?)?.toInt() ?? 0,
+      );
+    }).toList(growable: false);
+  }
+
+  @override
+  Future<void> upsertOfflineCacheEntry(OfflineTrackCacheEntry entry) async {
+    final db = await _ensureDb();
+    await db.insert(
+      'offline_audio_cache',
+      {
+        'track_id': entry.trackId,
+        'source_type': entry.sourceType.name,
+        'local_path': entry.localPath,
+        'size_bytes': entry.sizeBytes,
+        'cached_at': entry.cachedAtMs,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<void> deleteOfflineCacheEntries(AudioSourceType sourceType) async {
+    final db = await _ensureDb();
+    await db.delete(
+      'offline_audio_cache',
+      where: 'source_type = ?',
+      whereArgs: [sourceType.name],
+    );
+  }
+
+  @override
   Future<void> close() async {
+    if (_closingFuture != null) {
+      await _closingFuture;
+      return;
+    }
     final active = _db;
     _db = null;
-    await active?.close();
+    if (active != null) {
+      _closingFuture = active.close();
+      try {
+        await _closingFuture;
+      } finally {
+        _closingFuture = null;
+      }
+    }
   }
 }

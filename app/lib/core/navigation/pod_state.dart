@@ -1,16 +1,22 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import '../../features/voice_memos/voice_recorder_service.dart';
 import '../../sources/catalog_source_adapters.dart';
 import '../../sources/local/local_library_store.dart';
 import '../../sources/local/local_music_scanner.dart';
+import '../../sources/subsonic/subsonic_auth.dart';
+import '../../sources/subsonic/subsonic_client.dart';
+import '../../sources/subsonic/subsonic_source_adapter.dart';
 import '../audio/audio_contracts.dart';
 import '../audio/just_audio_player_engine.dart';
 import '../input/pod_input_bus.dart';
+import '../input/wheel_text_input.dart';
 import '../models/audio_models.dart';
 import '../skin/skin_model.dart';
 
+export '../input/wheel_text_input.dart';
 export '../models/audio_models.dart';
 
 /// 正在播放页面中心键三态浮层模式
@@ -54,6 +60,9 @@ enum PodPageType {
   queue,
   queueTrackActions,
   settings,
+  sourceAccounts,
+  subsonicSettings,
+  wheelTextInput,
   speedControl,
   skinPicker,
 }
@@ -93,11 +102,14 @@ class PodController extends ChangeNotifier {
   final VoiceRecorderEngine voiceRecorder;
   final LocalAudioSourceAdapter localSourceAdapter;
   final LocalLibraryStore libraryStore;
+  late final SubsonicSourceAdapter subsonicSourceAdapter;
   late final LocalMusicScanner musicScanner;
   late final Map<AudioSourceType, AudioSourceAdapter> _adapters;
 
   bool _isScanningLocal = false;
+  bool _isDownloadingOffline = false;
   String? _lastScanMessage;
+  WheelTextInputSession? _wheelInputSession;
   late final Future<void> ready;
 
   late final StreamSubscription<PodInputAction> _inputSub;
@@ -171,6 +183,7 @@ class PodController extends ChangeNotifier {
     PlayerEngine? playerEngine,
     VoiceRecorderEngine? voiceRecorder,
     LocalAudioSourceAdapter? localAdapter,
+    SubsonicSourceAdapter? subsonicAdapter,
     LocalLibraryStore? libraryStore,
     Map<AudioSourceType, AudioSourceAdapter>? adapters,
     bool autoPlayOnBoot = false,
@@ -178,9 +191,15 @@ class PodController extends ChangeNotifier {
         voiceRecorder = voiceRecorder ?? RecordVoiceRecorderEngine(),
         localSourceAdapter = localAdapter ?? LocalAudioSourceAdapter(),
         libraryStore = libraryStore ?? LocalLibraryStore() {
+    subsonicSourceAdapter =
+        subsonicAdapter ?? SubsonicSourceAdapter(store: this.libraryStore);
     musicScanner = LocalMusicScanner(store: this.libraryStore);
     _adapters = adapters ??
-        createDefaultSourceAdapters(localAdapter: localSourceAdapter);
+        createDefaultSourceAdapters(
+          localAdapter: localSourceAdapter,
+          subsonicAdapter: subsonicSourceAdapter,
+          store: this.libraryStore,
+        );
     _bindStreams();
     ready = _bootstrapCatalogsSync(autoPlayOnBoot: autoPlayOnBoot);
   }
@@ -287,6 +306,10 @@ class PodController extends ChangeNotifier {
           ..clear()
           ..addAll(fresh);
       }
+
+      await subsonicSourceAdapter.restorePersistedState();
+      await reloadSourceCatalog(AudioSourceType.subsonic, notify: false);
+      await _restorePersistedSourceSessions();
     } catch (_) {
       // 忽略无权限环境，回退内置演示曲库
     }
@@ -304,7 +327,257 @@ class PodController extends ChangeNotifier {
   }
 
   bool get isScanningLocal => _isScanningLocal;
+  bool get isDownloadingOffline => _isDownloadingOffline;
   String? get lastScanMessage => _lastScanMessage;
+  WheelTextInputSession? get wheelInputSession => _wheelInputSession;
+
+  static String _sessionStorageKey(AudioSourceType source) =>
+      'source_playback_session_${source.name}_v1';
+
+  /// 持久化指定音源的独立播放队列焦点与断点进度
+  Future<void> persistSourceSession(AudioSourceType source) async {
+    try {
+      final state = playbackStateFor(source);
+      final current = state.currentTrack;
+      if (current == null) return;
+      final payload = jsonEncode({
+        'trackId': current.id,
+        'positionMs': state.position.inMilliseconds,
+        'speed': state.speed,
+        'repeatMode': state.repeatMode.name,
+      });
+      await libraryStore.saveSetting(_sessionStorageKey(source), payload);
+    } catch (_) {}
+  }
+
+  Future<void> _restorePersistedSourceSessions() async {
+    for (final src in AudioSourceType.values) {
+      final raw = await libraryStore.loadSetting(_sessionStorageKey(src));
+      if (raw == null || raw.isEmpty) continue;
+      try {
+        final map = jsonDecode(raw) as Map<String, dynamic>;
+        final savedTrackId = map['trackId'] as String?;
+        final posMs = (map['positionMs'] as num?)?.toInt() ?? 0;
+        final savedSpeed = ((map['speed'] as num?)?.toDouble() ?? 1.0).clamp(0.1, 2.0);
+        final repeatRaw = map['repeatMode'] as String?;
+        final curState = playbackStateFor(src);
+        if (curState.queue.isEmpty) continue;
+
+        var targetIdx = curState.currentIndex;
+        if (savedTrackId != null) {
+          final foundIdx = curState.queue.indexWhere((t) => t.id == savedTrackId);
+          if (foundIdx >= 0) {
+            targetIdx = foundIdx;
+          }
+        }
+        RepeatMode mode = curState.repeatMode;
+        for (final candidate in RepeatMode.values) {
+          if (candidate.name == repeatRaw) {
+            mode = candidate;
+            break;
+          }
+        }
+        final targetTrack = curState.queue[targetIdx];
+        final safePos = Duration(
+          milliseconds: posMs.clamp(0, targetTrack.duration.inMilliseconds),
+        );
+        _playbackBySource[src] = curState.copyWith(
+          currentIndex: targetIdx,
+          position: safePos,
+          duration: targetTrack.duration,
+          speed: savedSpeed,
+          repeatMode: mode,
+        );
+      } catch (_) {}
+    }
+  }
+
+  /// 打开屏内经典 iPod 转盘字符选择器 + 系统键盘弹窗双模输入页
+  void openWheelTextInput({
+    required String title,
+    required String hint,
+    String initialValue = '',
+    bool obscureText = false,
+    bool isUrlField = false,
+    required Future<void> Function(String value) onSubmitted,
+  }) {
+    _wheelInputSession = WheelTextInputSession(
+      title: title,
+      hint: hint,
+      initialValue: initialValue,
+      obscureText: obscureText,
+      isUrlField: isUrlField,
+      onSubmitted: onSubmitted,
+    );
+    _push(PodPageType.wheelTextInput, title);
+  }
+
+  void acknowledgeNativeInputDialogRequest() {
+    final session = _wheelInputSession;
+    if (session != null && session.requestNativeDialog) {
+      session.requestNativeDialog = false;
+    }
+  }
+
+  /// 调起原生输入框弹窗（桌面/移动端点击输入框或辅助快捷触发）
+  void triggerNativeKeyboardForActiveInput() {
+    final session = _wheelInputSession;
+    if (session == null) return;
+    session.requestNativeDialog = true;
+    notifyListeners();
+  }
+
+  /// 提交原生键盘弹窗文本并完成当前双模输入会话
+  Future<void> submitNativeWheelTextInput(String newValue) async {
+    final session = _wheelInputSession;
+    if (session == null) return;
+    session.text = newValue;
+    session.requestNativeDialog = false;
+    await _commitWheelTextInput();
+  }
+
+  Future<void> _commitWheelTextInput() async {
+    final session = _wheelInputSession;
+    if (session == null) return;
+    final finalValue = session.text.trim();
+    _wheelInputSession = null;
+    if (currentPage == PodPageType.wheelTextInput && _stack.length > 1) {
+      _lastTransitionIsPush = false;
+      _stack.removeLast();
+    }
+    await session.onSubmitted(finalValue);
+    notifyListeners();
+  }
+
+  /// 配置并保存 Subsonic / Navidrome 服务器凭证（密码立即转加盐 MD5 Token，不落盘明文）
+  Future<void> configureSubsonicCredentials({
+    String? serverUrl,
+    String? username,
+    String? password,
+    String? customSalt,
+  }) async {
+    final cur = subsonicSourceAdapter.config;
+    SubsonicConfig updated;
+    if (password != null && password.isNotEmpty) {
+      updated = SubsonicConfig.fromPassword(
+        serverUrl: serverUrl ?? cur.serverUrl,
+        username: username ?? cur.username,
+        password: password,
+        customSalt: customSalt,
+      );
+    } else {
+      updated = cur.copyWith(
+        serverUrl: serverUrl ?? cur.serverUrl,
+        username: username ?? cur.username,
+      );
+    }
+    await subsonicSourceAdapter.updateConfig(updated, persist: true);
+    _lastScanMessage = updated.isConfigured
+        ? '已保存 Navidrome 加盐认证凭证'
+        : '已更新服务器参数，请继续完善账号与密码';
+    notifyListeners();
+  }
+
+  /// 测试 Subsonic 服务器连通性与 OpenSubsonic 扩展能力
+  Future<SubsonicPingResult> testSubsonicConnection() async {
+    _lastScanMessage = '正在连接 Navidrome / Subsonic...';
+    notifyListeners();
+    final res = await subsonicSourceAdapter.testConnection();
+    _lastScanMessage = res.message;
+    notifyListeners();
+    return res;
+  }
+
+  /// 同步或检索 Subsonic 远程曲库（首屏分页）
+  Future<SubsonicPingResult> syncSubsonicLibrary({String query = ''}) async {
+    _lastScanMessage = query.trim().isEmpty
+        ? '正在同步远程曲库...'
+        : '正在检索 "$query"...';
+    notifyListeners();
+    final res = await subsonicSourceAdapter.syncRemoteCatalog(query: query);
+    if (res.ok) {
+      _playbackBySource.remove(AudioSourceType.subsonic);
+      await reloadSourceCatalog(AudioSourceType.subsonic, notify: false);
+    }
+    _lastScanMessage = res.message;
+    notifyListeners();
+    return res;
+  }
+
+  /// 分页加载下一页 Subsonic 专辑与曲目
+  Future<int> loadMoreSubsonicPage() async {
+    _lastScanMessage = '正在加载下一页曲库...';
+    notifyListeners();
+    final count = await subsonicSourceAdapter.loadNextPage();
+    await reloadSourceCatalog(AudioSourceType.subsonic, notify: false);
+    _lastScanMessage = count > 0
+        ? '已追加加载 $count 首曲目'
+        : '已到达曲库末尾';
+    notifyListeners();
+    return count;
+  }
+
+  /// 下载指定或当前播放的 Subsonic 曲目到本地离线缓存
+  Future<TrackModel?> downloadTrackForOffline(TrackModel track) async {
+    if (_isDownloadingOffline) return null;
+    if (track.sourceType != AudioSourceType.subsonic) return null;
+    _isDownloadingOffline = true;
+    _lastScanMessage = '正在缓存离线无损音频：${track.title}...';
+    notifyListeners();
+    try {
+      final cachedTrack = await subsonicSourceAdapter.downloadTrackOffline(track);
+      await reloadSourceCatalog(AudioSourceType.subsonic, notify: false);
+      _lastScanMessage =
+          '已离线缓存：${track.title} (${subsonicSourceAdapter.offlineCache.formattedSize})';
+      return cachedTrack;
+    } catch (e) {
+      _lastScanMessage = '离线缓存失败: $e';
+      return null;
+    } finally {
+      _isDownloadingOffline = false;
+      notifyListeners();
+    }
+  }
+
+  /// 清空 Subsonic 离线音频下载缓存
+  Future<void> clearSubsonicOfflineCache() async {
+    await subsonicSourceAdapter.clearOfflineCache();
+    await reloadSourceCatalog(AudioSourceType.subsonic, notify: false);
+    _lastScanMessage = '已清空 Subsonic 离线音频缓存';
+    notifyListeners();
+  }
+
+  Future<void> _hydrateLyricsIfNeeded(TrackModel track) async {
+    if (track.sourceType != AudioSourceType.subsonic) return;
+    if (!subsonicSourceAdapter.config.isConfigured) return;
+    try {
+      final lrc = await subsonicSourceAdapter.fetchAndCacheLyrics(track);
+      if (lrc == null || lrc.isEmpty || lrc == track.lyrics) return;
+
+      final subAlbums = _albumsBySource[AudioSourceType.subsonic];
+      if (subAlbums != null) {
+        _albumsBySource[AudioSourceType.subsonic] = subAlbums
+            .map(
+              (a) => a.copyWith(
+                tracks: a.tracks
+                    .map((t) => t.id == track.id ? t.copyWith(lyrics: lrc) : t)
+                    .toList(growable: false),
+              ),
+            )
+            .toList(growable: false);
+      }
+
+      final state = _playbackBySource[AudioSourceType.subsonic];
+      if (state != null) {
+        _playbackBySource[AudioSourceType.subsonic] = state.copyWith(
+          queue: state.queue
+              .map((t) => t.id == track.id ? t.copyWith(lyrics: lrc) : t)
+              .toList(growable: false),
+        );
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
 
   /// 直接扫描指定本地文件夹路径并同步更新 SQLite 索引与本地曲库
   Future<int> scanDirectoryDirect(String directoryPath) async {
@@ -595,6 +868,7 @@ class PodController extends ChangeNotifier {
       _playbackBySource[_activeSource] =
           playbackState.copyWith(isPlaying: false);
     }
+    unawaited(persistSourceSession(_activeSource));
 
     _activeSource = target;
     _nowPlayingOverlay = NowPlayingOverlayMode.none;
@@ -609,6 +883,7 @@ class PodController extends ChangeNotifier {
         autoPlay: false,
       );
       await playerEngine.setSpeed(targetState.speed);
+      unawaited(_hydrateLyricsIfNeeded(targetTrack));
     }
     notifyListeners();
   }
@@ -722,6 +997,46 @@ class PodController extends ChangeNotifier {
                 onSelect: clearScannedLocalLibrary,
               ),
           ],
+          if (_activeSource == AudioSourceType.subsonic) ...[
+            PodMenuItem(
+              title: subsonicSourceAdapter.isSyncing
+                  ? '正在同步 Navidrome...'
+                  : '同步 / 搜索远程曲库',
+              trailing: subsonicSourceAdapter.activeSearchQuery.isNotEmpty
+                  ? '筛选:${subsonicSourceAdapter.activeSearchQuery}'
+                  : (subsonicSourceAdapter.config.isConfigured ? 'REST' : '未配置'),
+              onSelect: () {
+                if (!subsonicSourceAdapter.config.isConfigured) {
+                  _push(PodPageType.subsonicSettings, 'Navidrome 配置');
+                  return;
+                }
+                openWheelTextInput(
+                  title: '检索 Navidrome 曲库',
+                  hint: '留空直接完成可拉取全量首屏分页',
+                  initialValue: subsonicSourceAdapter.activeSearchQuery,
+                  onSubmitted: (q) async {
+                    await syncSubsonicLibrary(query: q);
+                  },
+                );
+              },
+            ),
+            if (subsonicSourceAdapter.hasMorePages)
+              PodMenuItem(
+                title: '+ 加载下一页远程曲库',
+                trailing: '已载 ${currentTracks.length} 首',
+                hasChevron: false,
+                onSelect: () {
+                  loadMoreSubsonicPage();
+                },
+              ),
+            PodMenuItem(
+              title: 'Navidrome 服务器配置',
+              trailing: subsonicSourceAdapter.offlineCache.cachedTrackCount > 0
+                  ? '离线 ${subsonicSourceAdapter.offlineCache.cachedTrackCount} 首'
+                  : '',
+              onSelect: () => _push(PodPageType.subsonicSettings, 'Navidrome 配置'),
+            ),
+          ],
           PodMenuItem(
             title: '播放队列',
             trailing: '${playbackState.queue.length}',
@@ -806,7 +1121,7 @@ class PodController extends ChangeNotifier {
         });
 
       case PodPageType.albums:
-        return currentAlbums.map((album) {
+        final albumItems = currentAlbums.map((album) {
           return PodMenuItem(
             title: album.title,
             trailing: album.year,
@@ -817,6 +1132,20 @@ class PodController extends ChangeNotifier {
             ),
           );
         }).toList();
+        if (_activeSource == AudioSourceType.subsonic &&
+            subsonicSourceAdapter.hasMorePages) {
+          albumItems.add(
+            PodMenuItem(
+              title: '+ 加载更多远程专辑...',
+              trailing: 'Offset ${subsonicSourceAdapter.currentAlbumOffset}',
+              hasChevron: false,
+              onSelect: () {
+                loadMoreSubsonicPage();
+              },
+            ),
+          );
+        }
+        return albumItems;
 
       case PodPageType.albumTracks:
         final albumId = frame.contextData as String?;
@@ -837,15 +1166,34 @@ class PodController extends ChangeNotifier {
 
       case PodPageType.songs:
         final tracks = currentTracks;
-        return List.generate(tracks.length, (i) {
+        final songItems = List.generate(tracks.length, (i) {
           final track = tracks[i];
+          final cachedTag = (_activeSource == AudioSourceType.subsonic &&
+                  subsonicSourceAdapter.offlineCache.isTrackCached(track.id))
+              ? '⬇ '
+              : '';
+          final favTag = track.isFavorite ? '♥ ' : '';
           return PodMenuItem(
             title: track.title,
-            trailing: track.isFavorite ? '♥ ${track.artist}' : track.artist,
+            trailing: '$cachedTag$favTag${track.artist}',
             hasChevron: false,
             onSelect: () => playQueue(tracks, startIndex: i, openNowPlaying: true),
           );
         });
+        if (_activeSource == AudioSourceType.subsonic &&
+            subsonicSourceAdapter.hasMorePages) {
+          songItems.add(
+            PodMenuItem(
+              title: '+ 加载更多远程单曲...',
+              trailing: 'Offset ${subsonicSourceAdapter.currentSongOffset}',
+              hasChevron: false,
+              onSelect: () {
+                loadMoreSubsonicPage();
+              },
+            ),
+          );
+        }
+        return songItems;
 
       case PodPageType.folders:
         final folders = _foldersBySource[_activeSource] ?? const {};
@@ -1066,6 +1414,11 @@ class PodController extends ChangeNotifier {
             onSelect: () => _push(PodPageType.skinPicker, '皮肤与外观'),
           ),
           PodMenuItem(
+            title: '音源账号与服务器配置',
+            trailing: subsonicSourceAdapter.config.isConfigured ? '已配置' : '配置',
+            onSelect: () => _push(PodPageType.sourceAccounts, '音源配置'),
+          ),
+          PodMenuItem(
             title: '开发板全屏模式',
             trailing: skinController.hardwareFullScreenMode ? '开' : '关',
             hasChevron: false,
@@ -1097,6 +1450,111 @@ class PodController extends ChangeNotifier {
             hasChevron: false,
             onSelect: cycleSleepTimer,
           ),
+        ];
+
+      case PodPageType.sourceAccounts:
+        final subCfg = subsonicSourceAdapter.config;
+        return [
+          PodMenuItem(
+            title: 'Navidrome / OpenSubsonic',
+            trailing: subCfg.isConfigured
+                ? (subsonicSourceAdapter.lastPingResult?.ok == true
+                    ? '在线'
+                    : '已设凭证')
+                : '未配置',
+            onSelect: () =>
+                _push(PodPageType.subsonicSettings, 'Navidrome 配置'),
+          ),
+          PodMenuItem(
+            title: '切换当前激活音源',
+            trailing: _activeSource.label,
+            onSelect: () => _push(PodPageType.switchSource, '切换音源'),
+          ),
+        ];
+
+      case PodPageType.subsonicSettings:
+        final cfg = subsonicSourceAdapter.config;
+        final cache = subsonicSourceAdapter.offlineCache;
+        return [
+          PodMenuItem(
+            title: '服务器地址 (URL)',
+            trailing: cfg.serverUrl.isEmpty ? '点击设置' : cfg.normalizedBaseUrl,
+            onSelect: () => openWheelTextInput(
+              title: 'Navidrome 地址',
+              hint: '如 https://music.example.com 或 192.168.1.10:4533',
+              initialValue: cfg.serverUrl,
+              isUrlField: true,
+              onSubmitted: (val) =>
+                  configureSubsonicCredentials(serverUrl: val),
+            ),
+          ),
+          PodMenuItem(
+            title: '用户名 (Username)',
+            trailing: cfg.username.isEmpty ? '点击设置' : cfg.username,
+            onSelect: () => openWheelTextInput(
+              title: 'Subsonic 用户名',
+              hint: '输入 Navidrome / Gonic 登录账号',
+              initialValue: cfg.username,
+              onSubmitted: (val) =>
+                  configureSubsonicCredentials(username: val),
+            ),
+          ),
+          PodMenuItem(
+            title: '密码 (生成加盐 Token)',
+            trailing: cfg.token.isEmpty ? '未设置' : 'MD5+Salt ✓',
+            onSelect: () => openWheelTextInput(
+              title: '输入密码 (不存明文)',
+              hint: '自动计算 MD5(password+salt) 安全保存',
+              initialValue: '',
+              obscureText: true,
+              onSubmitted: (val) async {
+                if (val.isNotEmpty) {
+                  await configureSubsonicCredentials(password: val);
+                }
+              },
+            ),
+          ),
+          PodMenuItem(
+            title: '连通性测试 (Ping)',
+            trailing: subsonicSourceAdapter.lastPingResult == null
+                ? '测试'
+                : (subsonicSourceAdapter.lastPingResult!.ok ? '✓ 正常' : '✕ 失败'),
+            hasChevron: false,
+            onSelect: () {
+              testSubsonicConnection();
+            },
+          ),
+          PodMenuItem(
+            title: subsonicSourceAdapter.isSyncing
+                ? '正在同步远程曲库...'
+                : '立即同步远程曲库',
+            trailing: subsonicSourceAdapter.hasRemoteCatalog
+                ? '${subsonicSourceAdapter.currentAlbumOffset} 专'
+                : '',
+            hasChevron: false,
+            onSelect: () async {
+              final res = await syncSubsonicLibrary();
+              if (res.ok && _activeSource != AudioSourceType.subsonic) {
+                await switchSource(AudioSourceType.subsonic);
+              }
+            },
+          ),
+          if (cache.cachedTrackCount > 0)
+            PodMenuItem(
+              title: '清空离线下载缓存',
+              trailing: '${cache.cachedTrackCount} 首 · ${cache.formattedSize}',
+              hasChevron: false,
+              onSelect: () {
+                clearSubsonicOfflineCache();
+              },
+            )
+          else
+            PodMenuItem(
+              title: '离线音频缓存',
+              trailing: '0 首 (播放页可缓存)',
+              hasChevron: false,
+              onSelect: () {},
+            ),
         ];
 
       case PodPageType.speedControl:
@@ -1179,6 +1637,7 @@ class PodController extends ChangeNotifier {
 
       case PodPageType.albumFlow:
       case PodPageType.nowPlaying:
+      case PodPageType.wheelTextInput:
         return const [];
     }
   }
@@ -1187,6 +1646,11 @@ class PodController extends ChangeNotifier {
   List<PodMenuItem> nowPlayingControlItems() {
     final track = playingTrack;
     final canSpeed = activeCapabilities.supportsPlaybackSpeed;
+    final canOffline = track != null &&
+        activeCapabilities.supportsOfflineCache &&
+        track.sourceType == AudioSourceType.subsonic;
+    final alreadyOffline = canOffline &&
+        subsonicSourceAdapter.offlineCache.isTrackCached(track.id);
     return [
       PodMenuItem(
         title: '播放模式',
@@ -1216,6 +1680,17 @@ class PodController extends ChangeNotifier {
           trailing: track.isFavorite ? '♥ 已收藏' : '♡ 收藏',
           hasChevron: false,
           onSelect: () => toggleFavorite(track),
+        ),
+      if (canOffline)
+        PodMenuItem(
+          title: _isDownloadingOffline ? '正在下载离线缓存...' : '离线无损缓存',
+          trailing: alreadyOffline ? '✓ 已缓存' : '⬇ 下载',
+          hasChevron: false,
+          onSelect: () {
+            if (!alreadyOffline) {
+              downloadTrackForOffline(track);
+            }
+          },
         ),
       PodMenuItem(
         title: '播放队列管理',
@@ -1275,6 +1750,8 @@ class PodController extends ChangeNotifier {
     if (activeCapabilities.supportsPlaybackSpeed) {
       await playerEngine.setSpeed(playbackState.speed);
     }
+    unawaited(persistSourceSession(_activeSource));
+    unawaited(_hydrateLyricsIfNeeded(selected));
   }
 
   /// 从当前激活音源队列移除指定下标曲目
@@ -1458,6 +1935,7 @@ class PodController extends ChangeNotifier {
         playbackState.copyWith(position: safePos);
     notifyListeners();
     await playerEngine.seek(safePos);
+    unawaited(persistSourceSession(_activeSource));
   }
 
   Future<void> seekByFractionDelta(double fractionDelta) async {
@@ -1474,6 +1952,7 @@ class PodController extends ChangeNotifier {
       _playbackBySource[_activeSource] = cur.copyWith(isPlaying: false);
       notifyListeners();
       await playerEngine.pause();
+      unawaited(persistSourceSession(_activeSource));
     } else {
       final track = cur.currentTrack;
       if (track == null && currentTracks.isNotEmpty) {
@@ -1501,6 +1980,7 @@ class PodController extends ChangeNotifier {
         _onMenu();
         break;
       case PodInputAction.longPressMenu:
+        _wheelInputSession = null;
         _lastTransitionIsPush = false;
         _stack
           ..clear()
@@ -1508,6 +1988,11 @@ class PodController extends ChangeNotifier {
         notifyListeners();
         break;
       case PodInputAction.playPause:
+        if (currentPage == PodPageType.wheelTextInput &&
+            _wheelInputSession != null) {
+          _commitWheelTextInput();
+          return;
+        }
         togglePlayPause();
         break;
       case PodInputAction.nextTrack:
@@ -1520,6 +2005,15 @@ class PodController extends ChangeNotifier {
   }
 
   void _onScroll(int delta) {
+    if (currentPage == PodPageType.wheelTextInput &&
+        _wheelInputSession != null) {
+      final session = _wheelInputSession!;
+      final len = session.tokens.length;
+      if (len == 0) return;
+      session.cursorIndex = ((session.cursorIndex + delta) % len + len) % len;
+      notifyListeners();
+      return;
+    }
     if (currentPage == PodPageType.albumFlow) {
       final len = currentAlbums.length;
       if (len == 0) return;
@@ -1554,6 +2048,39 @@ class PodController extends ChangeNotifier {
   }
 
   void _onSelect() {
+    if (currentPage == PodPageType.wheelTextInput &&
+        _wheelInputSession != null) {
+      final session = _wheelInputSession!;
+      final tokens = session.tokens;
+      if (tokens.isEmpty) return;
+      final token = tokens[session.cursorIndex.clamp(0, tokens.length - 1)];
+      switch (token.kind) {
+        case WheelInputTokenKind.submit:
+          _commitWheelTextInput();
+          return;
+        case WheelInputTokenKind.nativeKeyboard:
+          session.requestNativeDialog = true;
+          notifyListeners();
+          return;
+        case WheelInputTokenKind.backspace:
+          if (session.text.isNotEmpty) {
+            final runes = session.text.runes.toList();
+            runes.removeLast();
+            session.text = String.fromCharCodes(runes);
+            notifyListeners();
+          }
+          return;
+        case WheelInputTokenKind.clear:
+          session.text = '';
+          notifyListeners();
+          return;
+        case WheelInputTokenKind.preset:
+        case WheelInputTokenKind.character:
+          session.text = '${session.text}${token.value}';
+          notifyListeners();
+          return;
+      }
+    }
     if (currentPage == PodPageType.albumFlow) {
       final albums = currentAlbums;
       if (albums.isEmpty) return;
@@ -1588,6 +2115,15 @@ class PodController extends ChangeNotifier {
   }
 
   void _onMenu() {
+    if (currentPage == PodPageType.wheelTextInput) {
+      _wheelInputSession = null;
+      if (_stack.length > 1) {
+        _lastTransitionIsPush = false;
+        _stack.removeLast();
+        notifyListeners();
+      }
+      return;
+    }
     if (currentPage == PodPageType.nowPlaying &&
         _nowPlayingOverlay != NowPlayingOverlayMode.none) {
       if (_nowPlayingSpeedScrubLocked) {
@@ -1695,6 +2231,8 @@ class PodController extends ChangeNotifier {
       initialPosition: Duration.zero,
       autoPlay: autoPlay,
     );
+    unawaited(persistSourceSession(_activeSource));
+    unawaited(_hydrateLyricsIfNeeded(track));
   }
 
   static List<int> _buildShuffledOrder(int length, {required int anchorIndex}) {

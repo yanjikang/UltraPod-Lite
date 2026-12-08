@@ -1,6 +1,8 @@
 import 'dart:ui' show Color;
 import '../core/audio/audio_contracts.dart';
 import '../core/models/audio_models.dart';
+import 'local/local_library_store.dart';
+import 'subsonic/subsonic_source_adapter.dart';
 
 /// 本地音乐音源适配器（支持文件夹浏览、本地扫描曲库注入与内置预置曲目兜底）
 class LocalAudioSourceAdapter extends AudioSourceAdapter {
@@ -192,39 +194,14 @@ class PresetCatalogSourceAdapter extends AudioSourceAdapter {
 /// 构建默认的全音源适配器注册表（7 个音源完全隔离）
 Map<AudioSourceType, AudioSourceAdapter> createDefaultSourceAdapters({
   LocalAudioSourceAdapter? localAdapter,
+  SubsonicSourceAdapter? subsonicAdapter,
+  LocalLibraryStore? store,
 }) {
   final local = localAdapter ?? LocalAudioSourceAdapter();
+  final subsonic = subsonicAdapter ?? SubsonicSourceAdapter(store: store);
   return {
     AudioSourceType.local: local,
-    AudioSourceType.subsonic: PresetCatalogSourceAdapter(
-      sourceType: AudioSourceType.subsonic,
-      capabilities: const SourceCapabilities(
-        canSearch: true,
-        supportsLyrics: true,
-        supportsOfflineCache: true,
-        supportsPlaybackSpeed: true,
-      ),
-      albums: groupTracksIntoAlbums(AudioSourceType.subsonic, [
-        ..._makeAlbumTracks(
-          source: AudioSourceType.subsonic,
-          albumId: 's1',
-          albumTitle: 'Home NAS Collection',
-          artist: 'Navidrome Server',
-          primary: const Color(0xFF312E81),
-          secondary: const Color(0xFF818CF8),
-          titles: const ['OpenSubsonic Stream', 'FLAC Direct', 'Remote Library'],
-        ),
-        ..._makeAlbumTracks(
-          source: AudioSourceType.subsonic,
-          albumId: 's2',
-          albumTitle: 'Late Night Jazz',
-          artist: 'Blue Note Trio',
-          primary: const Color(0xFF4C1D95),
-          secondary: const Color(0xFFC084FC),
-          titles: const ['Velvet Sax', 'Rainy Corner', 'Midnight Bass'],
-        ),
-      ]),
-    ),
+    AudioSourceType.subsonic: subsonic,
     AudioSourceType.spotify: PresetCatalogSourceAdapter(
       sourceType: AudioSourceType.spotify,
       capabilities: const SourceCapabilities(
