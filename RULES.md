@@ -124,6 +124,7 @@
 
 | 完成时间 (Time) | 任务模块 (Scope) | Git Commit 记录 | 核心交付内容与修改文件 (Deliverables) | 状态 |
 | --- | --- | --- | --- | --- |
+| `2026-12-08 21:04` | 3D Album Flow 与三级封面缓存 (`ui`) | `feat(ui): upgrade 3D Album Flow with card flip, search filter and 3-tier artwork cache` | 实现 `ArtworkCacheManager` 三级封面缓存（L1 内存 LRU + L2 本地磁盘 + L3 并发限流网络懒加载），升级 `Album Flow` 视口裁剪（千张专辑 O(1) 节点 60fps）、镜面微倒影、中心键 180° 翻转背面选曲点播及快捷检索过滤（21 项测试全通） | 已完成 |
 | `2026-12-08 20:51` | OpenSubsonic 适配器与双模输入 (`subsonic`) | `feat(subsonic): add OpenSubsonic REST adapter, dual-mode wheel input and offline cache` | 实现兼容 Navidrome/Gonic 的 Subsonic REST 客户端（MD5 加盐无明文落盘认证、连通性与扩展探测、歌单/专辑/歌曲分页拉取、OpenSubsonic `getLyricsBySongId` 毫秒同步歌词转换、离线无损音频缓存管理）、跨重启多音源断点隔离及屏内字符转盘+原生键盘双模输入页（19 项测试全通） | 已完成 |
 | `2026-12-08 20:27` | Android 构建参数与网络依赖声明 (`root`) | `chore(root): sync Android minSdk, safeTopInset and declare http/crypto dependencies` | 同步 Android `minSdk` 24 与 `PodScreen` `safeTopInset` 安全区内边距，经审批在 `pubspec.yaml` 显式声明 `http` 与 `crypto` 基础依赖（15 项基线测试全通） | 已完成 |
 | `2026-12-08 11:30` | 桌面端原生插件注册表同步 (`root`) | `chore(root): sync Windows and Linux generated plugin registrants` | 同步 `just_audio_windows`、`record`、`file_picker` 在 Windows/Linux 平台的原生插件注册文件，保持工作区干净 | 已完成 |

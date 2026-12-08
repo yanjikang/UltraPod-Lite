@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:flutter/material.dart' hide RepeatMode;
 import '../core/audio/lrc_parser.dart';
 import '../core/navigation/pod_state.dart';
@@ -410,7 +411,11 @@ class _HomeCarouselView extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    _AlbumArtBox(album: album, size: 34),
+                    _AlbumArtBox(
+                      album: album,
+                      size: 34,
+                      cacheManager: controller.artworkCache,
+                    ),
                     const SizedBox(width: 9),
                     Expanded(
                       child: Column(
@@ -743,7 +748,11 @@ class _RightPreviewPane extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          _AlbumArtBox(album: album, size: 106),
+          _AlbumArtBox(
+            album: album,
+            size: 106,
+            cacheManager: controller.artworkCache,
+          ),
           const SizedBox(height: 10),
           Text(
             album.title,
@@ -983,75 +992,494 @@ class _MemoBarsPainter extends CustomPainter {
   }
 }
 
-/// 3D 透视 Album Flow 封面流
+/// 3D 透视 Album Flow 封面流（支持视口裁剪 60fps 渲染、中心键翻转背面选曲点播与快捷检索过滤）
 class _AlbumFlowView extends StatelessWidget {
   final SkinModel skin;
   final PodController controller;
 
   const _AlbumFlowView({required this.skin, required this.controller});
 
+  static const int _visibleRadius = 3;
+
   @override
   Widget build(BuildContext context) {
-    final albums = controller.currentAlbums;
+    final albums = controller.filteredAlbumFlowAlbums;
+    final filterText = controller.albumFlowFilter;
+
+    if (albums.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.search_off_rounded, size: 38, color: skin.secondaryText),
+            const SizedBox(height: 8),
+            Text(
+              filterText.isEmpty ? '当前音源暂无专辑' : '未找到匹配 "$filterText" 的专辑',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: skin.primaryText,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            GestureDetector(
+              onTap: () => controller.setAlbumFlowFilter(''),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: skin.statusBarBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: skin.accent),
+                ),
+                child: Text(
+                  '按中心键修改筛选 · 或点此清除',
+                  style: TextStyle(
+                    color: skin.accent,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final focusIdx = controller.albumFlowIndex.clamp(0, albums.length - 1);
     final focused = albums[focusIdx];
+    final isFlipped = controller.isAlbumFlowFlipped;
+
+    // 仅构建焦点附近 [-3, +3] 的可见窗口，并按从远到近（画家算法 Z-order）排序，确保千张专辑 60fps
+    final startIdx = math.max(0, focusIdx - _visibleRadius);
+    final endIdx = math.min(albums.length - 1, focusIdx + _visibleRadius);
+    final visibleIndices = <int>[
+      for (var i = startIdx; i <= endIdx; i++) i,
+    ]..sort((a, b) => (b - focusIdx).abs().compareTo((a - focusIdx).abs()));
 
     return Column(
       children: [
-        Expanded(
-          child: Stack(
-            alignment: Alignment.center,
-            children: List.generate(albums.length, (i) {
-              final delta = i - focusIdx;
-              final absDelta = delta.abs();
-              if (absDelta > 2) return const SizedBox.shrink();
-
-              final offsetX = delta * 68.0;
-              final scale = delta == 0 ? 1.0 : 0.72;
-              final rotY = delta == 0 ? 0.0 : (delta > 0 ? -0.68 : 0.68);
-
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                transform: Matrix4.identity()
-                  ..setEntry(3, 2, 0.0022)
-                  ..translateByDouble(offsetX, 0.0, -absDelta * 45.0, 1.0)
-                  ..rotateY(rotY)
-                  ..scaleByDouble(scale, scale, 1.0, 1.0),
-                transformAlignment: Alignment.center,
-                child: Opacity(
-                  opacity: delta == 0 ? 1.0 : math.max(0.35, 1.0 - absDelta * 0.3),
-                  child: _AlbumArtBox(album: albums[i], size: 118),
-                ),
-              );
-            }),
-          ),
-        ),
+        // 顶部紧凑计数与快捷检索过滤胶囊栏
         Padding(
-          padding: const EdgeInsets.only(bottom: 14, left: 16, right: 16),
-          child: Column(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+          child: Row(
             children: [
               Text(
-                focused.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                '${focusIdx + 1} / ${albums.length}',
                 style: TextStyle(
-                  color: skin.primaryText,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
+                  color: skin.secondaryText,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(
-                '${focused.artist} · ${focused.year}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: skin.secondaryText, fontSize: 11),
+              const Spacer(),
+              if (filterText.isNotEmpty) ...[
+                GestureDetector(
+                  onTap: () => controller.setAlbumFlowFilter(''),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: skin.accent.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: skin.accent.withValues(alpha: 0.5),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      '筛选: $filterText ✕',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: skin.accent,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              GestureDetector(
+                onTap: controller.openAlbumFlowFilterInput,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: skin.statusBarBg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: skin.divider, width: 0.8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.search_rounded, size: 11, color: skin.primaryText),
+                      const SizedBox(width: 3),
+                      Text(
+                        '检索',
+                        style: TextStyle(
+                          color: skin.primaryText,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
         ),
+        // 中央 3D 透视封面流 / 180° 翻转曲目背面舞台
+        Expanded(
+          child: isFlipped
+              ? _AlbumFlowFlippedBackCard(
+                  key: ValueKey('flipped-${focused.id}'),
+                  skin: skin,
+                  controller: controller,
+                  album: focused,
+                )
+              : Stack(
+                  alignment: Alignment.center,
+                  children: visibleIndices.map((i) {
+                    final album = albums[i];
+                    final delta = i - focusIdx;
+                    final absDelta = delta.abs();
+                    final sign = delta == 0 ? 0.0 : (delta > 0 ? 1.0 : -1.0);
+                    final offsetX = delta == 0
+                        ? 0.0
+                        : sign * (66.0 + (absDelta - 1) * 44.0);
+                    final scale = delta == 0
+                        ? 1.0
+                        : math.max(0.58, 0.76 - (absDelta - 1) * 0.10);
+                    final rotY = delta == 0 ? 0.0 : (delta > 0 ? -0.72 : 0.72);
+                    final opacity = delta == 0
+                        ? 1.0
+                        : math.max(0.22, 0.88 - absDelta * 0.24);
+
+                    return AnimatedContainer(
+                      key: ValueKey('cf-card-${album.id}'),
+                      duration: const Duration(milliseconds: 210),
+                      curve: Curves.easeOutCubic,
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, 0.0024)
+                        ..translateByDouble(
+                          offsetX,
+                          delta == 0 ? -4.0 : 4.0,
+                          -absDelta * 46.0,
+                          1.0,
+                        )
+                        ..rotateY(rotY)
+                        ..scaleByDouble(scale, scale, 1.0, 1.0),
+                      transformAlignment: Alignment.center,
+                      child: RepaintBoundary(
+                        child: Opacity(
+                          opacity: opacity,
+                          child: _CoverFlowCardWithReflection(
+                            album: album,
+                            size: 116,
+                            skin: skin,
+                            cacheManager: controller.artworkCache,
+                            isFocused: delta == 0,
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(growable: false),
+                ),
+        ),
+        // 底部聚焦专辑标题与操作指引
+        if (!isFlipped)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10, left: 16, right: 16),
+            child: Column(
+              children: [
+                Text(
+                  focused.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: skin.primaryText,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${focused.artist} · ${focused.year} · 中心键翻转选曲',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: skin.secondaryText, fontSize: 10.5),
+                ),
+              ],
+            ),
+          ),
       ],
+    );
+  }
+}
+
+/// 带经典底部镜面微倒影的 3D Cover Flow 单张封面卡片
+class _CoverFlowCardWithReflection extends StatelessWidget {
+  final AlbumModel album;
+  final double size;
+  final SkinModel skin;
+  final ArtworkCacheManager cacheManager;
+  final bool isFocused;
+
+  const _CoverFlowCardWithReflection({
+    required this.album,
+    required this.size,
+    required this.skin,
+    required this.cacheManager,
+    required this.isFocused,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _AlbumArtBox(
+          album: album,
+          size: size,
+          cacheManager: cacheManager,
+        ),
+        const SizedBox(height: 3),
+        // 经典 Cover Flow 地面渐变倒影条
+        Container(
+          width: size * 0.94,
+          height: 14,
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                album.coverSecondary.withValues(alpha: isFocused ? 0.26 : 0.14),
+                skin.screenBg.withValues(alpha: 0.0),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 中心键 180° 3D 翻转后的专辑背面曲目列表与快捷检索卡片
+class _AlbumFlowFlippedBackCard extends StatefulWidget {
+  final SkinModel skin;
+  final PodController controller;
+  final AlbumModel album;
+
+  const _AlbumFlowFlippedBackCard({
+    super.key,
+    required this.skin,
+    required this.controller,
+    required this.album,
+  });
+
+  @override
+  State<_AlbumFlowFlippedBackCard> createState() =>
+      _AlbumFlowFlippedBackCardState();
+}
+
+class _AlbumFlowFlippedBackCardState extends State<_AlbumFlowFlippedBackCard> {
+  static const double _rowHeight = 26.0;
+  final ScrollController _scrollCtrl = ScrollController();
+
+  @override
+  void didUpdateWidget(covariant _AlbumFlowFlippedBackCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToSelected());
+  }
+
+  void _scrollToSelected() {
+    if (!_scrollCtrl.hasClients) return;
+    final items = widget.controller.albumFlowBackItems(widget.album);
+    if (items.isEmpty) return;
+    final idx =
+        widget.controller.albumFlowBackSelectedIndex.clamp(0, items.length - 1);
+    final viewport = _scrollCtrl.position.viewportDimension;
+    final cur = _scrollCtrl.offset;
+    final top = idx * _rowHeight;
+    final bottom = top + _rowHeight;
+    double? target;
+    if (top < cur) {
+      target = top;
+    } else if (bottom > cur + viewport - 4) {
+      target = bottom - viewport + 4;
+    }
+    if (target != null) {
+      _scrollCtrl.jumpTo(
+        target.clamp(0.0, _scrollCtrl.position.maxScrollExtent),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = widget.skin;
+    final album = widget.album;
+    final items = widget.controller.albumFlowBackItems(album);
+    final selectedIdx = items.isEmpty
+        ? 0
+        : widget.controller.albumFlowBackSelectedIndex.clamp(0, items.length - 1);
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0.0, end: math.pi),
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutBack,
+      builder: (context, angle, child) {
+        final showBackContent = angle >= (math.pi / 2);
+        final matrix = Matrix4.identity()
+          ..setEntry(3, 2, 0.002)
+          ..rotateY(showBackContent ? (angle - math.pi) : angle);
+        return Transform(
+          alignment: Alignment.center,
+          transform: matrix,
+          child: showBackContent
+              ? child
+              : Center(
+                  child: _AlbumArtBox(
+                    album: album,
+                    size: 126,
+                    cacheManager: widget.controller.artworkCache,
+                  ),
+                ),
+        );
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+        child: Container(
+          decoration: BoxDecoration(
+            color: skin.statusBarBg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: skin.accent.withValues(alpha: 0.55)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              // 背面顶栏：迷你封面 + 专辑名与歌手
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: skin.divider, width: 0.8),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    _AlbumArtBox(
+                      album: album,
+                      size: 28,
+                      cacheManager: widget.controller.artworkCache,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            album.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: skin.primaryText,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            '${album.artist} · ${album.tracks.length} 首 (MENU 翻回)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: skin.secondaryText,
+                              fontSize: 9.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // 背面曲目与快捷检索列表
+              Expanded(
+                child: ListView.builder(
+                  controller: _scrollCtrl,
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  itemCount: items.length,
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+                    final isSelected = index == selectedIdx;
+                    return GestureDetector(
+                      onTap: item.onSelect,
+                      child: Container(
+                        height: _rowHeight,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: isSelected
+                            ? BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    skin.highlightBg,
+                                    skin.highlightBgBottom,
+                                  ],
+                                ),
+                              )
+                            : null,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: isSelected
+                                      ? skin.highlightText
+                                      : skin.primaryText,
+                                  fontSize: 11.5,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                            if (item.trailing != null &&
+                                item.trailing!.isNotEmpty)
+                              Text(
+                                item.trailing!,
+                                style: TextStyle(
+                                  color: isSelected
+                                      ? skin.highlightText.withValues(alpha: 0.9)
+                                      : skin.secondaryText,
+                                  fontSize: 10,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1116,6 +1544,7 @@ class _NowPlayingViewState extends State<_NowPlayingView>
           builder: (context, _) => _FullBleedArtwork(
             album: album,
             spinAngle: _animController.value * 2 * math.pi,
+            cacheManager: controller.artworkCache,
           ),
         ),
         // 底部高斯暗角过渡遮罩（贴合 UltraPod 视觉）
@@ -1375,23 +1804,22 @@ class _NowPlayingControlHud extends StatelessWidget {
 class _FullBleedArtwork extends StatelessWidget {
   final AlbumModel album;
   final double spinAngle;
+  final ArtworkCacheManager? cacheManager;
 
   const _FullBleedArtwork({
     required this.album,
     required this.spinAngle,
+    this.cacheManager,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (album.artworkBytes != null && album.artworkBytes!.isNotEmpty) {
-      return Image.memory(
-        album.artworkBytes!,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        errorBuilder: (_, _, _) => _buildFallback(),
-      );
-    }
-    return _buildFallback();
+    return _CachedArtworkImage(
+      album: album,
+      cacheManager: cacheManager ?? ArtworkCacheManager.instance,
+      fit: BoxFit.cover,
+      fallbackBuilder: _buildFallback,
+    );
   }
 
   Widget _buildFallback() {
@@ -1488,8 +1916,13 @@ class _WaveformProgressPainter extends CustomPainter {
 class _AlbumArtBox extends StatelessWidget {
   final AlbumModel album;
   final double size;
+  final ArtworkCacheManager? cacheManager;
 
-  const _AlbumArtBox({required this.album, required this.size});
+  const _AlbumArtBox({
+    required this.album,
+    required this.size,
+    this.cacheManager,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1512,16 +1945,14 @@ class _AlbumArtBox extends StatelessWidget {
         ],
       ),
       clipBehavior: Clip.antiAlias,
-      child: (album.artworkBytes != null && album.artworkBytes!.isNotEmpty)
-          ? Image.memory(
-              album.artworkBytes!,
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => _fallbackIcon(),
-            )
-          : _fallbackIcon(),
+      child: _CachedArtworkImage(
+        album: album,
+        cacheManager: cacheManager ?? ArtworkCacheManager.instance,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        fallbackBuilder: _fallbackIcon,
+      ),
     );
   }
 
@@ -1533,6 +1964,86 @@ class _AlbumArtBox extends StatelessWidget {
         color: Colors.white.withValues(alpha: 0.85),
       ),
     );
+  }
+}
+
+/// 三级缓存驱动的专辑封面加载器：L1 同步命中直出，L2/L3 异步懒加载无闪烁切换
+class _CachedArtworkImage extends StatefulWidget {
+  final AlbumModel album;
+  final ArtworkCacheManager cacheManager;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+  final Widget Function() fallbackBuilder;
+
+  const _CachedArtworkImage({
+    required this.album,
+    required this.cacheManager,
+    this.width,
+    this.height,
+    required this.fit,
+    required this.fallbackBuilder,
+  });
+
+  @override
+  State<_CachedArtworkImage> createState() => _CachedArtworkImageState();
+}
+
+class _CachedArtworkImageState extends State<_CachedArtworkImage> {
+  Uint8List? _resolvedBytes;
+  String? _activeKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncOrLoadArtwork();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CachedArtworkImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final newKey = ArtworkCacheManager.cacheKeyForAlbum(widget.album);
+    if (newKey != _activeKey ||
+        !identical(oldWidget.album.artworkBytes, widget.album.artworkBytes)) {
+      _syncOrLoadArtwork();
+    }
+  }
+
+  void _syncOrLoadArtwork() {
+    _activeKey = ArtworkCacheManager.cacheKeyForAlbum(widget.album);
+    final immediate = widget.cacheManager.peekMemoryForAlbum(widget.album);
+    if (immediate != null && immediate.isNotEmpty) {
+      _resolvedBytes = immediate;
+      return;
+    }
+    _resolvedBytes = null;
+    final expectedKey = _activeKey;
+    if (expectedKey == null) return;
+
+    widget.cacheManager.resolveAlbumArtwork(widget.album).then((loaded) {
+      if (!mounted || _activeKey != expectedKey) return;
+      if (loaded != null && loaded.isNotEmpty) {
+        setState(() {
+          _resolvedBytes = loaded;
+        });
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = _resolvedBytes;
+    if (bytes != null && bytes.isNotEmpty) {
+      return Image.memory(
+        bytes,
+        width: widget.width,
+        height: widget.height,
+        fit: widget.fit,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => widget.fallbackBuilder(),
+      );
+    }
+    return widget.fallbackBuilder();
   }
 }
 

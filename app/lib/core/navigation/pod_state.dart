@@ -9,6 +9,7 @@ import '../../sources/local/local_music_scanner.dart';
 import '../../sources/subsonic/subsonic_auth.dart';
 import '../../sources/subsonic/subsonic_client.dart';
 import '../../sources/subsonic/subsonic_source_adapter.dart';
+import '../artwork/artwork_cache_manager.dart';
 import '../audio/audio_contracts.dart';
 import '../audio/just_audio_player_engine.dart';
 import '../input/pod_input_bus.dart';
@@ -16,6 +17,7 @@ import '../input/wheel_text_input.dart';
 import '../models/audio_models.dart';
 import '../skin/skin_model.dart';
 
+export '../artwork/artwork_cache_manager.dart';
 export '../input/wheel_text_input.dart';
 export '../models/audio_models.dart';
 
@@ -102,6 +104,7 @@ class PodController extends ChangeNotifier {
   final VoiceRecorderEngine voiceRecorder;
   final LocalAudioSourceAdapter localSourceAdapter;
   final LocalLibraryStore libraryStore;
+  final ArtworkCacheManager artworkCache;
   late final SubsonicSourceAdapter subsonicSourceAdapter;
   late final LocalMusicScanner musicScanner;
   late final Map<AudioSourceType, AudioSourceAdapter> _adapters;
@@ -149,6 +152,9 @@ class PodController extends ChangeNotifier {
   final Map<AudioSourceType, Set<String>> _favoritesBySource = {};
   final Map<AudioSourceType, PlaybackState> _playbackBySource = {};
   final Map<AudioSourceType, int> _albumFlowIndexBySource = {};
+  final Map<AudioSourceType, String> _albumFlowFilterBySource = {};
+  bool _albumFlowFlipped = false;
+  int _albumFlowBackSelectedIndex = 0;
 
   final List<VoiceMemoModel> _memos = [
     VoiceMemoModel(
@@ -185,12 +191,14 @@ class PodController extends ChangeNotifier {
     LocalAudioSourceAdapter? localAdapter,
     SubsonicSourceAdapter? subsonicAdapter,
     LocalLibraryStore? libraryStore,
+    ArtworkCacheManager? artworkCache,
     Map<AudioSourceType, AudioSourceAdapter>? adapters,
     bool autoPlayOnBoot = false,
   })  : playerEngine = playerEngine ?? SimulatedPlayerEngine(),
         voiceRecorder = voiceRecorder ?? RecordVoiceRecorderEngine(),
         localSourceAdapter = localAdapter ?? LocalAudioSourceAdapter(),
-        libraryStore = libraryStore ?? LocalLibraryStore() {
+        libraryStore = libraryStore ?? LocalLibraryStore(),
+        artworkCache = artworkCache ?? ArtworkCacheManager.instance {
     subsonicSourceAdapter =
         subsonicAdapter ?? SubsonicSourceAdapter(store: this.libraryStore);
     musicScanner = LocalMusicScanner(store: this.libraryStore);
@@ -799,10 +807,105 @@ class PodController extends ChangeNotifier {
   double get speed => playbackState.speed;
   RepeatMode get repeatMode => playbackState.repeatMode;
   int get albumFlowIndex => _albumFlowIndexBySource[_activeSource] ?? 0;
+  bool get isAlbumFlowFlipped => _albumFlowFlipped;
+  int get albumFlowBackSelectedIndex => _albumFlowBackSelectedIndex;
+  String get albumFlowFilter => _albumFlowFilterBySource[_activeSource] ?? '';
   List<VoiceMemoModel> get memos => List.unmodifiable(_memos);
 
   List<AlbumModel> get currentAlbums =>
       _albumsBySource[_activeSource] ?? const [];
+
+  /// 按当前音源独立关键词过滤后的 Album Flow 3D 专辑列表
+  List<AlbumModel> get filteredAlbumFlowAlbums {
+    final all = currentAlbums;
+    final rawQuery = albumFlowFilter.trim().toLowerCase();
+    if (rawQuery.isEmpty) return all;
+    return all.where((album) {
+      if (album.title.toLowerCase().contains(rawQuery)) return true;
+      if (album.artist.toLowerCase().contains(rawQuery)) return true;
+      for (final track in album.tracks) {
+        if (track.title.toLowerCase().contains(rawQuery)) return true;
+      }
+      return false;
+    }).toList(growable: false);
+  }
+
+  /// 设置或清空当前音源的 Album Flow 快捷检索过滤词
+  void setAlbumFlowFilter(String query) {
+    final cleaned = query.trim();
+    if (cleaned.isEmpty) {
+      _albumFlowFilterBySource.remove(_activeSource);
+    } else {
+      _albumFlowFilterBySource[_activeSource] = cleaned;
+    }
+    _albumFlowIndexBySource[_activeSource] = 0;
+    _albumFlowFlipped = false;
+    _albumFlowBackSelectedIndex = 0;
+    notifyListeners();
+  }
+
+  /// 打开 Album Flow 快捷检索双模输入器（兼容纯转盘选字与系统键盘）
+  void openAlbumFlowFilterInput() {
+    openWheelTextInput(
+      title: '筛选 Album Flow',
+      hint: '输入专辑名、歌手或曲名 (留空显示全部)',
+      initialValue: albumFlowFilter,
+      onSubmitted: (val) async {
+        setAlbumFlowFilter(val);
+      },
+    );
+  }
+
+  /// 翻转或合上当前聚焦的 Album Flow 3D 专辑卡片
+  void toggleAlbumFlowFlip() {
+    final visible = filteredAlbumFlowAlbums;
+    if (visible.isEmpty) {
+      openAlbumFlowFilterInput();
+      return;
+    }
+    _albumFlowFlipped = !_albumFlowFlipped;
+    _albumFlowBackSelectedIndex = 0;
+    notifyListeners();
+  }
+
+  /// Album Flow 翻转背面后的盲操菜单列表（曲目直接点播 + 快捷检索过滤）
+  List<PodMenuItem> albumFlowBackItems(AlbumModel album) {
+    final trackItems = List.generate(album.tracks.length, (i) {
+      final track = album.tracks[i];
+      final numLabel = track.trackNumber.toString().padLeft(2, '0');
+      return PodMenuItem(
+        title: '$numLabel. ${track.title}',
+        trailing: _formatDuration(track.duration),
+        hasChevron: false,
+        onSelect: () {
+          _albumFlowFlipped = false;
+          _albumFlowBackSelectedIndex = 0;
+          playQueue(album.tracks, startIndex: i, openNowPlaying: true);
+        },
+      );
+    });
+
+    return [
+      ...trackItems,
+      PodMenuItem(
+        title: '🔍 检索过滤专辑',
+        trailing: albumFlowFilter.isEmpty ? '全部' : albumFlowFilter,
+        onSelect: openAlbumFlowFilterInput,
+      ),
+      if (albumFlowFilter.isNotEmpty)
+        PodMenuItem(
+          title: '✕ 清除当前筛选',
+          trailing: '${currentAlbums.length} 专',
+          hasChevron: false,
+          onSelect: () => setAlbumFlowFilter(''),
+        ),
+      PodMenuItem(
+        title: '↺ 翻转回专辑封面',
+        hasChevron: false,
+        onSelect: toggleAlbumFlowFlip,
+      ),
+    ];
+  }
 
   List<ArtistModel> get currentArtists =>
       _artistsBySource[_activeSource] ?? const [];
@@ -873,6 +976,8 @@ class PodController extends ChangeNotifier {
     _activeSource = target;
     _nowPlayingOverlay = NowPlayingOverlayMode.none;
     _nowPlayingSpeedScrubLocked = false;
+    _albumFlowFlipped = false;
+    _albumFlowBackSelectedIndex = 0;
 
     final targetState = playbackState;
     final targetTrack = targetState.currentTrack;
@@ -1981,6 +2086,7 @@ class PodController extends ChangeNotifier {
         break;
       case PodInputAction.longPressMenu:
         _wheelInputSession = null;
+        _albumFlowFlipped = false;
         _lastTransitionIsPush = false;
         _stack
           ..clear()
@@ -1992,6 +2098,16 @@ class PodController extends ChangeNotifier {
             _wheelInputSession != null) {
           _commitWheelTextInput();
           return;
+        }
+        if (currentPage == PodPageType.albumFlow && !_albumFlowFlipped) {
+          final visible = filteredAlbumFlowAlbums;
+          if (visible.isNotEmpty) {
+            final focused = visible[albumFlowIndex.clamp(0, visible.length - 1)];
+            if (focused.tracks.isNotEmpty) {
+              playQueue(focused.tracks, startIndex: 0, openNowPlaying: true);
+              return;
+            }
+          }
         }
         togglePlayPause();
         break;
@@ -2015,10 +2131,20 @@ class PodController extends ChangeNotifier {
       return;
     }
     if (currentPage == PodPageType.albumFlow) {
-      final len = currentAlbums.length;
-      if (len == 0) return;
+      final visible = filteredAlbumFlowAlbums;
+      if (visible.isEmpty) return;
+      if (_albumFlowFlipped) {
+        final focused = visible[albumFlowIndex.clamp(0, visible.length - 1)];
+        final backItems = albumFlowBackItems(focused);
+        if (backItems.isEmpty) return;
+        _albumFlowBackSelectedIndex =
+            (_albumFlowBackSelectedIndex + delta).clamp(0, backItems.length - 1);
+        notifyListeners();
+        return;
+      }
+      final clampedCur = albumFlowIndex.clamp(0, visible.length - 1);
       _albumFlowIndexBySource[_activeSource] =
-          (albumFlowIndex + delta).clamp(0, len - 1);
+          (clampedCur + delta).clamp(0, visible.length - 1);
       notifyListeners();
       return;
     }
@@ -2082,10 +2208,21 @@ class PodController extends ChangeNotifier {
       }
     }
     if (currentPage == PodPageType.albumFlow) {
-      final albums = currentAlbums;
-      if (albums.isEmpty) return;
-      final focused = albums[albumFlowIndex.clamp(0, albums.length - 1)];
-      playQueue(focused.tracks, startIndex: 0, openNowPlaying: true);
+      final visible = filteredAlbumFlowAlbums;
+      if (visible.isEmpty) {
+        openAlbumFlowFilterInput();
+        return;
+      }
+      if (!_albumFlowFlipped) {
+        toggleAlbumFlowFlip();
+        return;
+      }
+      final focused = visible[albumFlowIndex.clamp(0, visible.length - 1)];
+      final backItems = albumFlowBackItems(focused);
+      if (backItems.isNotEmpty) {
+        final idx = _albumFlowBackSelectedIndex.clamp(0, backItems.length - 1);
+        backItems[idx].onSelect();
+      }
       return;
     }
     if (currentPage == PodPageType.nowPlaying) {
@@ -2122,6 +2259,12 @@ class PodController extends ChangeNotifier {
         _stack.removeLast();
         notifyListeners();
       }
+      return;
+    }
+    if (currentPage == PodPageType.albumFlow && _albumFlowFlipped) {
+      _albumFlowFlipped = false;
+      _albumFlowBackSelectedIndex = 0;
+      notifyListeners();
       return;
     }
     if (currentPage == PodPageType.nowPlaying &&
