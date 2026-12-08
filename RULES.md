@@ -124,6 +124,7 @@
 
 | 完成时间 (Time) | 任务模块 (Scope) | Git Commit 记录 | 核心交付内容与修改文件 (Deliverables) | 状态 |
 | --- | --- | --- | --- | --- |
+| `2026-12-08 20:27` | Android 构建参数与网络依赖声明 (`root`) | `chore(root): sync Android minSdk, safeTopInset and declare http/crypto dependencies` | 同步 Android `minSdk` 24 与 `PodScreen` `safeTopInset` 安全区内边距，经审批在 `pubspec.yaml` 显式声明 `http` 与 `crypto` 基础依赖（15 项基线测试全通） | 已完成 |
 | `2026-12-08 11:30` | 桌面端原生插件注册表同步 (`root`) | `chore(root): sync Windows and Linux generated plugin registrants` | 同步 `just_audio_windows`、`record`、`file_picker` 在 Windows/Linux 平台的原生插件注册文件，保持工作区干净 | 已完成 |
 | `2026-12-08 11:29` | 语音备忘录与 Phase 1 收官 (`audio`) | `feat(audio): implement Voice Memos recording, live waveform, isolated playback and deletion` | 接入 `record` 实现 M4A/WAV 双格式录音、实时分贝振幅波形展示、不污染音乐队列的独立回放、录音删除与 SQLite 持久化，补齐 Phase 1 全链路盲操验收测试（15 项测试全通） | 已完成 |
 | `2026-12-08 11:18` | 音频播放引擎与正在播放完整控制 (`audio`) | `feat(audio): integrate just_audio, audio_service and full Now Playing controls` | 接入 `just_audio`/`just_audio_windows`/`audio_service`（含 Android/iOS 后台与锁屏媒体配置），实现 LRC 时间轴歌词同步、中心键三态 HUD、播放队列增删移、睡眠定时倒计时暂停及 `0.1x–2.0x` 全范围转盘精调倍速，新增测试 | 已完成 |

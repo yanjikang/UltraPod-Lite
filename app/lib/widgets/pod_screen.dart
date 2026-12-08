@@ -9,17 +9,25 @@ class PodScreen extends StatelessWidget {
   final SkinModel skin;
   final PodController controller;
   final bool showNotch;
+  final double? safeTopInset;
 
   const PodScreen({
     super.key,
     required this.skin,
     required this.controller,
     this.showNotch = true,
+    this.safeTopInset,
   });
 
   @override
   Widget build(BuildContext context) {
     final isNowPlaying = controller.currentPage == PodPageType.nowPlaying;
+    final resolvedTop = safeTopInset != null
+        ? math.max(6.0, safeTopInset! + 4.0)
+        : (showNotch ? 26.0 : 4.0);
+    final resolvedOverlayTop = safeTopInset != null
+        ? math.max(8.0, safeTopInset! + 6.0)
+        : (showNotch ? 28.0 : 8.0);
 
     return Container(
       color: skin.screenBg,
@@ -31,7 +39,7 @@ class PodScreen extends StatelessWidget {
                 _StatusBar(
                   skin: skin,
                   controller: controller,
-                  topPadding: showNotch ? 26 : 4,
+                  topPadding: resolvedTop,
                 ),
               Expanded(
                 child: AnimatedSwitcher(
@@ -73,7 +81,7 @@ class PodScreen extends StatelessWidget {
           // 全幅封面模式下的悬浮极简状态微标
           if (isNowPlaying)
             Positioned(
-              top: showNotch ? 28 : 8,
+              top: resolvedOverlayTop,
               left: 14,
               right: 14,
               child: Row(
