@@ -690,12 +690,12 @@ class PodController extends ChangeNotifier {
         ];
 
       case PodPageType.skinPicker:
-        return List.generate(skinController.skins.length, (i) {
+        final skinItems = List.generate(skinController.skins.length, (i) {
           final s = skinController.skins[i];
           final active = s.id == skinController.current.id;
           return PodMenuItem(
             title: s.name,
-            trailing: active ? '✓' : '',
+            trailing: active ? '✓' : (s.isBuiltin ? '' : 'ZIP'),
             hasChevron: false,
             onSelect: () {
               skinController.selectSkin(i);
@@ -703,6 +703,38 @@ class PodController extends ChangeNotifier {
             },
           );
         });
+        return [
+          ...skinItems,
+          PodMenuItem(
+            title: '+ 导入 .upskin 皮肤包',
+            hasChevron: false,
+            onSelect: () async {
+              await skinController.pickAndImportUpskinFile();
+              notifyListeners();
+            },
+          ),
+          PodMenuItem(
+            title: '+ 载入示例琥珀 .upskin',
+            hasChevron: false,
+            onSelect: () async {
+              await skinController.importSampleUpskin(persist: true);
+              notifyListeners();
+            },
+          ),
+          if (!skinController.current.isBuiltin)
+            PodMenuItem(
+              title: '移除当前自定义皮肤',
+              hasChevron: false,
+              onSelect: () async {
+                await skinController.removeCustomSkin(skinController.current.id);
+                final maxIdx = currentItems().length - 1;
+                if (_stack.last.selectedIndex > maxIdx && maxIdx >= 0) {
+                  _stack.last.selectedIndex = maxIdx;
+                }
+                notifyListeners();
+              },
+            ),
+        ];
 
       case PodPageType.albumFlow:
       case PodPageType.nowPlaying:

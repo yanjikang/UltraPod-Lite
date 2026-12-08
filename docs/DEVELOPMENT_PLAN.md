@@ -29,7 +29,7 @@
 - [x] 实现 `SkinModel` 与 `SkinController`（解析 `skin.json`、颜色 Token、字体与热切换）
 - [x] 制作预装皮肤 1：**曜石黑（Obsidian Black）**
 - [x] 制作预装皮肤 2：**经典白（Classic White）**
-- [ ] 实现 `.upskin`（ZIP 包）本地导入机制（已支持「开发板全屏模式隐藏虚拟转盘」开关）
+- [x] 实现 `.upskin`（ZIP 包）本地导入机制（已支持「开发板全屏模式隐藏虚拟转盘」开关）
 
 ### 1.3 UltraPod 原版视觉与交互组件
 - [x] 实现 **Click Wheel 虚拟转盘组件**：大尺寸饱满比例、极坐标角度步进、手指跟手光晕、5 键点击与移动端 `HapticFeedback`

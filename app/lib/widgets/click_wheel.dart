@@ -120,6 +120,12 @@ class _ClickWheelState extends State<ClickWheel> {
               ],
               stops: const [0.0, 0.72, 1.0],
             ),
+            image: (s.wheelBgBytes != null && s.wheelBgBytes!.isNotEmpty)
+                ? DecorationImage(
+                    image: MemoryImage(s.wheelBgBytes!),
+                    fit: BoxFit.cover,
+                  )
+                : null,
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.28),

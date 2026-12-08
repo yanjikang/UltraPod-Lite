@@ -167,6 +167,12 @@ class _PodChassis extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: [skin.chassisHighlight, skin.chassis],
         ),
+        image: (skin.chassisBgBytes != null && skin.chassisBgBytes!.isNotEmpty)
+            ? DecorationImage(
+                image: MemoryImage(skin.chassisBgBytes!),
+                fit: BoxFit.cover,
+              )
+            : null,
         border: Border.all(color: skin.chassisBorder, width: 3.5),
         boxShadow: [
           BoxShadow(
@@ -304,8 +310,24 @@ class _PreviewToolbar extends StatelessWidget {
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white70,
+                  side: const BorderSide(color: Colors.white24),
+                ),
+                onPressed: skinController.pickAndImportUpskinFile,
+                icon: const Icon(Icons.folder_zip_outlined, size: 15),
+                label: const Text('导入 .upskin', style: TextStyle(fontSize: 12)),
+              ),
             ],
           ),
+          if (skinController.lastImportMessage != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              skinController.lastImportMessage!,
+              style: TextStyle(color: skin.accent, fontSize: 11),
+            ),
+          ],
           const SizedBox(height: 8),
           const Text(
             '操作提示：鼠标按住转盘画圈滑动 / 鼠标滚轮上下滚动 / 键盘 ↑↓ 选歌 · Enter 确认 · Esc 返回 · Space 播放暂停',
