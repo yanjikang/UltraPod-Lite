@@ -21,7 +21,7 @@
 ### 1.1 工程初始化与核心架构
 - [x] 初始化 `app/` Flutter 工程（开启 Android、iOS、Web、Windows/Linux 调试目标）
 - [x] 建立目录分层：`core/`（状态机、输入总线、主题、抽象接口）、`sources/`、`features/`、`widgets/`
-- [ ] 定义核心数据模型：`TrackModel`、`AlbumModel`、`ArtistModel`、`PlaylistModel`、`PlaybackState`
+- [x] 定义核心数据模型：`TrackModel`、`AlbumModel`、`ArtistModel`、`PlaylistModel`、`PlaybackState`
 - [x] 定义统一输入事件总线 `PodInputBus`：
   - 将虚拟 Click Wheel 旋转/按键 与 物理键盘/鼠标滚轮（PC 调试 / 未来硬件 `evdev`）统一抽象为：`scrollNext`、`scrollPrev`、`select`、`menu`、`playPause`、`nextTrack`、`prevTrack`、`longPressMenu`（回主菜单）
 

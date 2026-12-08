@@ -1,0 +1,172 @@
+import 'dart:async';
+import '../models/audio_models.dart';
+
+/// 统一音源适配器契约（所有本地/流媒体/开放曲库音源均须实现）
+abstract class AudioSourceAdapter {
+  AudioSourceType get sourceType;
+
+  /// 声明当前音源支持的能力边界
+  SourceCapabilities getCapabilities();
+
+  /// 获取当前音源下的歌单列表
+  Future<List<PlaylistModel>> fetchPlaylists();
+
+  /// 获取当前音源下的艺术家列表
+  Future<List<ArtistModel>> fetchArtists();
+
+  /// 获取当前音源下的专辑列表
+  Future<List<AlbumModel>> fetchAlbums();
+
+  /// 获取当前音源下的全部单曲列表
+  Future<List<TrackModel>> fetchTracks();
+
+  /// 获取按文件夹分组的曲目（仅本地或支持目录浏览的音源返回）
+  Future<Map<String, List<TrackModel>>> fetchFolders() async => const {};
+}
+
+/// 统一底层播放引擎契约（移动端/桌面端对接 just_audio + audio_service，Linux 开发板对接 Rust IPC）
+abstract class PlayerEngine {
+  Stream<Duration> get positionStream;
+  Stream<Duration?> get durationStream;
+  Stream<bool> get playingStream;
+  Stream<void> get completedStream;
+
+  Future<void> loadTrack(
+    TrackModel track, {
+    Duration initialPosition = Duration.zero,
+    bool autoPlay = true,
+  });
+
+  Future<void> play();
+  Future<void> pause();
+  Future<void> stop();
+  Future<void> seek(Duration position);
+  Future<void> setSpeed(double speed);
+  Future<void> dispose();
+}
+
+/// 纯 Dart 计时模拟播放引擎（用于无物理音频 URI 的演示曲目、单元测试与无原生后端回退）
+class SimulatedPlayerEngine implements PlayerEngine {
+  final StreamController<Duration> _positionCtrl =
+      StreamController<Duration>.broadcast();
+  final StreamController<Duration?> _durationCtrl =
+      StreamController<Duration?>.broadcast();
+  final StreamController<bool> _playingCtrl =
+      StreamController<bool>.broadcast();
+  final StreamController<void> _completedCtrl =
+      StreamController<void>.broadcast();
+
+  Duration _position = Duration.zero;
+  Duration _duration = const Duration(seconds: 228);
+  bool _isPlaying = false;
+  double _speed = 1.0;
+  Timer? _ticker;
+
+  SimulatedPlayerEngine({bool enableTicker = true}) {
+    if (enableTicker) {
+      _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
+        if (!_isPlaying) return;
+        final deltaMs = (250 * _speed).round();
+        final nextPos = _position + Duration(milliseconds: deltaMs);
+        if (nextPos >= _duration) {
+          _position = _duration;
+          _positionCtrl.add(_position);
+          _completedCtrl.add(null);
+        } else {
+          _position = nextPos;
+          _positionCtrl.add(_position);
+        }
+      });
+    }
+  }
+
+  @override
+  Stream<Duration> get positionStream => _positionCtrl.stream;
+
+  @override
+  Stream<Duration?> get durationStream => _durationCtrl.stream;
+
+  @override
+  Stream<bool> get playingStream => _playingCtrl.stream;
+
+  @override
+  Stream<void> get completedStream => _completedCtrl.stream;
+
+  @override
+  Future<void> loadTrack(
+    TrackModel track, {
+    Duration initialPosition = Duration.zero,
+    bool autoPlay = true,
+  }) async {
+    _duration = track.duration.inMilliseconds > 0
+        ? track.duration
+        : const Duration(seconds: 228);
+    _position = initialPosition <= _duration ? initialPosition : Duration.zero;
+    _isPlaying = autoPlay;
+    _durationCtrl.add(_duration);
+    _positionCtrl.add(_position);
+    _playingCtrl.add(_isPlaying);
+  }
+
+  @override
+  Future<void> play() async {
+    _isPlaying = true;
+    _playingCtrl.add(true);
+  }
+
+  @override
+  Future<void> pause() async {
+    _isPlaying = false;
+    _playingCtrl.add(false);
+  }
+
+  @override
+  Future<void> stop() async {
+    _isPlaying = false;
+    _position = Duration.zero;
+    _playingCtrl.add(false);
+    _positionCtrl.add(_position);
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    if (position < Duration.zero) {
+      _position = Duration.zero;
+    } else if (position > _duration) {
+      _position = _duration;
+    } else {
+      _position = position;
+    }
+    _positionCtrl.add(_position);
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    _speed = speed.clamp(0.1, 2.0);
+  }
+
+  @override
+  Future<void> dispose() async {
+    _ticker?.cancel();
+    await _positionCtrl.close();
+    await _durationCtrl.close();
+    await _playingCtrl.close();
+    await _completedCtrl.close();
+  }
+}
+
+/// 统一录音引擎契约（对接 record 插件与开发板 ALSA/PipeWire）
+abstract class VoiceRecorderEngine {
+  /// 归一化振幅流 (0.0 ~ 1.0)，用于绘制实时录音动态波形
+  Stream<double> get amplitudeStream;
+
+  bool get isRecording;
+
+  /// 开始录音，返回实际写入的目标路径
+  Future<String?> startRecording({bool preferWav = false});
+
+  /// 停止录音，返回保存的文件路径（若取消或模拟环境可为空）
+  Future<String?> stopRecording();
+
+  Future<void> dispose();
+}

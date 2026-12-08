@@ -527,15 +527,60 @@ class _RetroStripeBgPainter extends CustomPainter {
   }
 }
 
-/// 经典左右分屏菜单（左文字列表 + 右动态预览）
-class _SplitMenuView extends StatelessWidget {
+/// 经典左右分屏菜单（左文字列表 + 右动态预览，支持盲操长列表自动跟随滚动）
+class _SplitMenuView extends StatefulWidget {
   final SkinModel skin;
   final PodController controller;
 
   const _SplitMenuView({required this.skin, required this.controller});
 
   @override
+  State<_SplitMenuView> createState() => _SplitMenuViewState();
+}
+
+class _SplitMenuViewState extends State<_SplitMenuView> {
+  static const double _itemHeight = 30.0;
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void didUpdateWidget(covariant _SplitMenuView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureVisible());
+  }
+
+  void _ensureVisible() {
+    if (!_scrollController.hasClients) return;
+    final items = widget.controller.currentItems();
+    if (items.isEmpty) return;
+    final idx = widget.controller.selectedIndex.clamp(0, items.length - 1);
+    final viewport = _scrollController.position.viewportDimension;
+    final currentOffset = _scrollController.offset;
+    final itemTop = idx * _itemHeight;
+    final itemBottom = itemTop + _itemHeight;
+
+    double? target;
+    if (itemTop < currentOffset) {
+      target = itemTop;
+    } else if (itemBottom > currentOffset + viewport - 8) {
+      target = itemBottom - viewport + 8;
+    }
+    if (target != null) {
+      _scrollController.jumpTo(
+        target.clamp(0.0, _scrollController.position.maxScrollExtent),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final skin = widget.skin;
+    final controller = widget.controller;
     final items = controller.currentItems();
     final selectedIdx =
         items.isEmpty ? 0 : controller.selectedIndex.clamp(0, items.length - 1);
@@ -545,13 +590,14 @@ class _SplitMenuView extends StatelessWidget {
         Expanded(
           flex: 10,
           child: ListView.builder(
+            controller: _scrollController,
             padding: const EdgeInsets.symmetric(vertical: 4),
             itemCount: items.length,
             itemBuilder: (context, index) {
               final item = items[index];
               final isSelected = index == selectedIdx;
               return Container(
-                height: 30,
+                height: _itemHeight,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: isSelected
                     ? BoxDecoration(
@@ -803,8 +849,8 @@ class _NowPlayingViewState extends State<_NowPlayingView>
     final skin = widget.skin;
     final controller = widget.controller;
     final album = controller.playingAlbum;
-    final totalSec = 228;
-    final currentSec = (totalSec * controller.progress).round();
+    final totalSec = math.max(1, controller.duration.inSeconds);
+    final currentSec = controller.position.inSeconds.clamp(0, totalSec);
 
     return Stack(
       fit: StackFit.expand,
@@ -956,7 +1002,7 @@ class _NowPlayingViewState extends State<_NowPlayingView>
 }
 
 class _FullBleedArtwork extends StatelessWidget {
-  final DemoAlbum album;
+  final AlbumModel album;
   final double spinAngle;
 
   const _FullBleedArtwork({
@@ -966,6 +1012,18 @@ class _FullBleedArtwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (album.artworkBytes != null && album.artworkBytes!.isNotEmpty) {
+      return Image.memory(
+        album.artworkBytes!,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _buildFallback(),
+      );
+    }
+    return _buildFallback();
+  }
+
+  Widget _buildFallback() {
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -1057,7 +1115,7 @@ class _WaveformProgressPainter extends CustomPainter {
 }
 
 class _AlbumArtBox extends StatelessWidget {
-  final DemoAlbum album;
+  final AlbumModel album;
   final double size;
 
   const _AlbumArtBox({required this.album, required this.size});
@@ -1082,12 +1140,26 @@ class _AlbumArtBox extends StatelessWidget {
           ),
         ],
       ),
-      child: Center(
-        child: Icon(
-          Icons.album_outlined,
-          size: size * 0.48,
-          color: Colors.white.withValues(alpha: 0.85),
-        ),
+      clipBehavior: Clip.antiAlias,
+      child: (album.artworkBytes != null && album.artworkBytes!.isNotEmpty)
+          ? Image.memory(
+              album.artworkBytes!,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => _fallbackIcon(),
+            )
+          : _fallbackIcon(),
+    );
+  }
+
+  Widget _fallbackIcon() {
+    return Center(
+      child: Icon(
+        Icons.album_outlined,
+        size: size * 0.48,
+        color: Colors.white.withValues(alpha: 0.85),
       ),
     );
   }
