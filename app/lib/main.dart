@@ -121,6 +121,7 @@ class _UltraPodLiteAppState extends State<UltraPodLiteApp> {
                           const SizedBox(height: 18),
                           _PreviewToolbar(
                             skinController: _skinController,
+                            podController: _podController,
                             skin: skin,
                           ),
                         ],
@@ -251,10 +252,12 @@ class _PodChassis extends StatelessWidget {
 /// 网页端调试快捷栏（方便快速切换黑白皮肤与开发板全屏模式）
 class _PreviewToolbar extends StatelessWidget {
   final SkinController skinController;
+  final PodController podController;
   final SkinModel skin;
 
   const _PreviewToolbar({
     required this.skinController,
+    required this.podController,
     required this.skin,
   });
 
@@ -319,12 +322,22 @@ class _PreviewToolbar extends StatelessWidget {
                 icon: const Icon(Icons.folder_zip_outlined, size: 15),
                 label: const Text('导入 .upskin', style: TextStyle(fontSize: 12)),
               ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white70,
+                  side: const BorderSide(color: Colors.white24),
+                ),
+                onPressed: podController.importLocalAudioFiles,
+                icon: const Icon(Icons.library_music_outlined, size: 15),
+                label: const Text('导入本地音乐', style: TextStyle(fontSize: 12)),
+              ),
             ],
           ),
-          if (skinController.lastImportMessage != null) ...[
+          if (skinController.lastImportMessage != null ||
+              podController.lastScanMessage != null) ...[
             const SizedBox(height: 6),
             Text(
-              skinController.lastImportMessage!,
+              podController.lastScanMessage ?? skinController.lastImportMessage!,
               style: TextStyle(color: skin.accent, fontSize: 11),
             ),
           ],

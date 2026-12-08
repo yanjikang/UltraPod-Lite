@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import '../../sources/catalog_source_adapters.dart';
+import '../../sources/local/local_library_store.dart';
+import '../../sources/local/local_music_scanner.dart';
 import '../audio/audio_contracts.dart';
 import '../input/pod_input_bus.dart';
 import '../models/audio_models.dart';
@@ -64,7 +66,13 @@ class PodController extends ChangeNotifier {
   final SkinController skinController;
   final PlayerEngine playerEngine;
   final LocalAudioSourceAdapter localSourceAdapter;
+  final LocalLibraryStore libraryStore;
+  late final LocalMusicScanner musicScanner;
   late final Map<AudioSourceType, AudioSourceAdapter> _adapters;
+
+  bool _isScanningLocal = false;
+  String? _lastScanMessage;
+  late final Future<void> ready;
 
   late final StreamSubscription<PodInputAction> _inputSub;
   late final StreamSubscription<Duration> _posSub;
@@ -124,14 +132,17 @@ class PodController extends ChangeNotifier {
     required this.skinController,
     PlayerEngine? playerEngine,
     LocalAudioSourceAdapter? localAdapter,
+    LocalLibraryStore? libraryStore,
     Map<AudioSourceType, AudioSourceAdapter>? adapters,
     bool autoPlayOnBoot = false,
   })  : playerEngine = playerEngine ?? SimulatedPlayerEngine(),
-        localSourceAdapter = localAdapter ?? LocalAudioSourceAdapter() {
+        localSourceAdapter = localAdapter ?? LocalAudioSourceAdapter(),
+        libraryStore = libraryStore ?? LocalLibraryStore() {
+    musicScanner = LocalMusicScanner(store: this.libraryStore);
     _adapters = adapters ??
         createDefaultSourceAdapters(localAdapter: localSourceAdapter);
     _bindStreams();
-    _bootstrapCatalogsSync(autoPlayOnBoot: autoPlayOnBoot);
+    ready = _bootstrapCatalogsSync(autoPlayOnBoot: autoPlayOnBoot);
   }
 
   void _bindStreams() {
@@ -160,9 +171,29 @@ class PodController extends ChangeNotifier {
   }
 
   Future<void> _bootstrapCatalogsSync({required bool autoPlayOnBoot}) async {
+    // 第一阶段：先加载各音源初始曲库，确保首帧 UI 与同步访问零空态闪烁
     for (final src in AudioSourceType.values) {
       await reloadSourceCatalog(src, notify: false);
     }
+    notifyListeners();
+
+    // 第二阶段：异步挂载 SQLite 本地索引缓存并热替换本地曲库
+    try {
+      await libraryStore.init();
+      final cachedTracks = await libraryStore.loadAllTracks();
+      if (cachedTracks.isNotEmpty) {
+        localSourceAdapter.setScannedTracks(cachedTracks);
+        _favoritesBySource[AudioSourceType.local] = {
+          for (final t in cachedTracks)
+            if (t.isFavorite) t.id,
+        };
+        _playbackBySource.remove(AudioSourceType.local);
+        await reloadSourceCatalog(AudioSourceType.local, notify: false);
+      }
+    } catch (_) {
+      // 忽略无权限环境，回退内置演示曲库
+    }
+
     final initialState = playbackState;
     final track = initialState.currentTrack;
     if (track != null) {
@@ -172,6 +203,90 @@ class PodController extends ChangeNotifier {
         autoPlay: autoPlayOnBoot,
       );
     }
+    notifyListeners();
+  }
+
+  bool get isScanningLocal => _isScanningLocal;
+  String? get lastScanMessage => _lastScanMessage;
+
+  /// 直接扫描指定本地文件夹路径并同步更新 SQLite 索引与本地曲库
+  Future<int> scanDirectoryDirect(String directoryPath) async {
+    _isScanningLocal = true;
+    notifyListeners();
+    try {
+      final tracks = await musicScanner.scanDirectoryAndCache(directoryPath);
+      if (tracks.isNotEmpty) {
+        localSourceAdapter.mergeScannedTracks(tracks);
+        _playbackBySource.remove(AudioSourceType.local);
+        await reloadSourceCatalog(AudioSourceType.local, notify: false);
+      }
+      _lastScanMessage = tracks.isEmpty
+          ? '目录未发现支持的音频'
+          : '已扫描并索引 ${tracks.length} 首本地音乐';
+      return tracks.length;
+    } finally {
+      _isScanningLocal = false;
+      notifyListeners();
+    }
+  }
+
+  /// 调起文件夹选择器扫描本地音乐目录并写入 SQLite 缓存
+  Future<void> scanLocalFolder() async {
+    if (_isScanningLocal) return;
+    _isScanningLocal = true;
+    _lastScanMessage = '正在扫描本地音乐...';
+    notifyListeners();
+    try {
+      final summary = await musicScanner.pickDirectoryAndScan();
+      if (summary != null) {
+        final allCached = await libraryStore.loadAllTracks();
+        if (allCached.isNotEmpty) {
+          localSourceAdapter.setScannedTracks(allCached);
+          _playbackBySource.remove(AudioSourceType.local);
+          await reloadSourceCatalog(AudioSourceType.local, notify: false);
+        }
+        _lastScanMessage = summary.message;
+      } else {
+        _lastScanMessage = null;
+      }
+    } finally {
+      _isScanningLocal = false;
+      notifyListeners();
+    }
+  }
+
+  /// 调起多文件选择器导入本地音频文件并写入 SQLite 缓存
+  Future<void> importLocalAudioFiles() async {
+    if (_isScanningLocal) return;
+    _isScanningLocal = true;
+    _lastScanMessage = '正在解析音频标签与封面...';
+    notifyListeners();
+    try {
+      final summary = await musicScanner.pickFilesAndImport();
+      if (summary != null) {
+        final allCached = await libraryStore.loadAllTracks();
+        if (allCached.isNotEmpty) {
+          localSourceAdapter.setScannedTracks(allCached);
+          _playbackBySource.remove(AudioSourceType.local);
+          await reloadSourceCatalog(AudioSourceType.local, notify: false);
+        }
+        _lastScanMessage = summary.message;
+      } else {
+        _lastScanMessage = null;
+      }
+    } finally {
+      _isScanningLocal = false;
+      notifyListeners();
+    }
+  }
+
+  /// 清空本地扫描 SQLite 缓存，恢复预置演示曲库
+  Future<void> clearScannedLocalLibrary() async {
+    await libraryStore.clearTracks();
+    localSourceAdapter.setScannedTracks(const []);
+    _playbackBySource.remove(AudioSourceType.local);
+    await reloadSourceCatalog(AudioSourceType.local, notify: false);
+    _lastScanMessage = '已清空本地索引缓存';
     notifyListeners();
   }
 
@@ -381,6 +496,9 @@ class PodController extends ChangeNotifier {
           .map((t) => t.id == track.id ? t.copyWith(isFavorite: nowFav) : t)
           .toList(growable: false),
     );
+    if (track.sourceType == AudioSourceType.local) {
+      libraryStore.updateTrackFavorite(track.id, nowFav);
+    }
     notifyListeners();
   }
 
@@ -442,6 +560,25 @@ class PodController extends ChangeNotifier {
               trailing: '${(_foldersBySource[_activeSource] ?? const {}).length}',
               onSelect: () => _push(PodPageType.folders, '文件夹'),
             ),
+          if (caps.supportsLocalScan) ...[
+            PodMenuItem(
+              title: _isScanningLocal ? '正在扫描音乐...' : '+ 扫描音乐文件夹',
+              hasChevron: false,
+              onSelect: scanLocalFolder,
+            ),
+            PodMenuItem(
+              title: '+ 导入本地音频文件',
+              hasChevron: false,
+              onSelect: importLocalAudioFiles,
+            ),
+            if (localSourceAdapter.hasScannedTracks)
+              PodMenuItem(
+                title: '清空本地索引缓存',
+                trailing: '${localSourceAdapter.scannedTracks.length} 首',
+                hasChevron: false,
+                onSelect: clearScannedLocalLibrary,
+              ),
+          ],
           PodMenuItem(
             title: '播放队列',
             trailing: '${playbackState.queue.length}',
@@ -1044,6 +1181,7 @@ class PodController extends ChangeNotifier {
     _playingSub.cancel();
     _completedSub.cancel();
     _recordTimer?.cancel();
+    libraryStore.close();
     playerEngine.dispose();
     super.dispose();
   }
