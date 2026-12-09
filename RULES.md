@@ -124,6 +124,7 @@
 
 | 完成时间 (Time) | 任务模块 (Scope) | Git Commit 记录 | 核心交付内容与修改文件 (Deliverables) | 状态 |
 | --- | --- | --- | --- | --- |
+| `2026-12-09 11:28` | 原生手机端 Edge-to-Edge 全屏外壳 (`ui`) | `feat(ui): switch app shell to native Edge-to-Edge full-screen mobile layout` | 移除 `main.dart` 中早期网页原型留下的外边框、假刘海与底部 `_PreviewToolbar` 调试栏，改为沉浸式状态栏 + 49%/51% 上下二分自适应全屏手机布局 | 已完成 |
 | `2026-12-09 10:59` | Windows 中文路径 Android 构建兼容 (`root`) | `chore(root): allow non-ASCII project path in Android gradle.properties` | 在 `app/android/gradle.properties` 中添加 `android.overridePathCheck=true`，修复 Windows 中文目录名下 Android Gradle Plugin 路径校验拦截 | 已完成 |
 | `2026-12-08 21:41` | 开放曲库接入与 Phase 2 收官 (`audio`) | `feat(audio): integrate Internet Archive, Jamendo and SoundCloud open source adapters` | 接入 `InternetArchiveSourceAdapter`（免 Key 检索与公开档案流）、`JamendoSourceAdapter`（独立音乐曲库与 24h 电台流）、`SoundCloudSourceAdapter`（Client ID 配置与公开 progressive 流解析），同步更新 `DEVELOPMENT_PLAN.md` Phase 2 完成状态（24 项测试全通） | 已完成 |
 | `2026-12-08 21:04` | 3D Album Flow 与三级封面缓存 (`ui`) | `feat(ui): upgrade 3D Album Flow with card flip, search filter and 3-tier artwork cache` | 实现 `ArtworkCacheManager` 三级封面缓存（L1 内存 LRU + L2 本地磁盘 + L3 并发限流网络懒加载），升级 `Album Flow` 视口裁剪（千张专辑 O(1) 节点 60fps）、镜面微倒影、中心键 180° 翻转背面选曲点播及快捷检索过滤（21 项测试全通） | 已完成 |
