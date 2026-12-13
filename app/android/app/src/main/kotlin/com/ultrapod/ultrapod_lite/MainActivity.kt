@@ -6,13 +6,25 @@ import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : AudioServiceActivity() {
     private var appleMusicHandler: AppleMusicChannelHandler? = null
+    private var spotifyHandler: SpotifyChannelHandler? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
         appleMusicHandler = AppleMusicChannelHandler(
             activity = this,
-            messenger = flutterEngine.dartExecutor.binaryMessenger,
+            messenger = messenger,
         )
+        spotifyHandler = SpotifyChannelHandler(
+            activity = this,
+            messenger = messenger,
+        )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        spotifyHandler?.handleNewIntent(intent)
     }
 
     @Deprecated("Deprecated in Java")
@@ -26,6 +38,8 @@ class MainActivity : AudioServiceActivity() {
     override fun onDestroy() {
         appleMusicHandler?.dispose()
         appleMusicHandler = null
+        spotifyHandler?.dispose()
+        spotifyHandler = null
         super.onDestroy()
     }
 }

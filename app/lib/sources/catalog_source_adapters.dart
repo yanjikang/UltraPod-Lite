@@ -6,6 +6,7 @@ import 'local/local_library_store.dart';
 import 'open/internet_archive_adapter.dart';
 import 'open/jamendo_source_adapter.dart';
 import 'open/soundcloud_source_adapter.dart';
+import 'spotify/spotify_source_adapter.dart';
 import 'subsonic/subsonic_source_adapter.dart';
 
 /// 本地音乐音源适配器（支持文件夹浏览、本地扫描曲库注入与内置预置曲目兜底）
@@ -199,6 +200,7 @@ class PresetCatalogSourceAdapter extends AudioSourceAdapter {
 Map<AudioSourceType, AudioSourceAdapter> createDefaultSourceAdapters({
   LocalAudioSourceAdapter? localAdapter,
   SubsonicSourceAdapter? subsonicAdapter,
+  SpotifySourceAdapter? spotifyAdapter,
   AppleMusicSourceAdapter? appleMusicAdapter,
   InternetArchiveSourceAdapter? internetArchiveAdapter,
   JamendoSourceAdapter? jamendoAdapter,
@@ -207,6 +209,7 @@ Map<AudioSourceType, AudioSourceAdapter> createDefaultSourceAdapters({
 }) {
   final local = localAdapter ?? LocalAudioSourceAdapter();
   final subsonic = subsonicAdapter ?? SubsonicSourceAdapter(store: store);
+  final spotify = spotifyAdapter ?? SpotifySourceAdapter(store: store);
   final appleMusic =
       appleMusicAdapter ?? AppleMusicSourceAdapter(store: store);
   final archive = internetArchiveAdapter ?? InternetArchiveSourceAdapter();
@@ -215,27 +218,7 @@ Map<AudioSourceType, AudioSourceAdapter> createDefaultSourceAdapters({
   return {
     AudioSourceType.local: local,
     AudioSourceType.subsonic: subsonic,
-    AudioSourceType.spotify: PresetCatalogSourceAdapter(
-      sourceType: AudioSourceType.spotify,
-      capabilities: const SourceCapabilities(
-        canSearch: true,
-        supportsLyrics: false,
-        supportsOfflineCache: false,
-        supportsPlaybackSpeed: false,
-      ),
-      albums: groupTracksIntoAlbums(
-        AudioSourceType.spotify,
-        _makeAlbumTracks(
-          source: AudioSourceType.spotify,
-          albumId: 'sp1',
-          albumTitle: 'Spotify Connect Mix',
-          artist: 'Discover Weekly',
-          primary: const Color(0xFF14532D),
-          secondary: const Color(0xFF1DB954),
-          titles: const ['Green Pulse', 'Algorithm Free', 'Daily Mix 01'],
-        ),
-      ),
-    ),
+    AudioSourceType.spotify: spotify,
     AudioSourceType.appleMusic: appleMusic,
     AudioSourceType.soundcloud: soundcloud,
     AudioSourceType.jamendo: jamendo,

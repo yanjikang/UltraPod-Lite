@@ -10,6 +10,7 @@ import '../../sources/local/local_music_scanner.dart';
 import '../../sources/open/internet_archive_adapter.dart';
 import '../../sources/open/jamendo_source_adapter.dart';
 import '../../sources/open/soundcloud_source_adapter.dart';
+import '../../sources/spotify/spotify_source_adapter.dart';
 import '../../sources/subsonic/subsonic_auth.dart';
 import '../../sources/subsonic/subsonic_client.dart';
 import '../../sources/subsonic/subsonic_source_adapter.dart';
@@ -69,6 +70,7 @@ enum PodPageType {
   sourceAccounts,
   subsonicSettings,
   appleMusicSettings,
+  spotifySettings,
   openSourceSettings,
   wheelTextInput,
   speedControl,
@@ -112,6 +114,7 @@ class PodController extends ChangeNotifier {
   final LocalLibraryStore libraryStore;
   final ArtworkCacheManager artworkCache;
   late final SubsonicSourceAdapter subsonicSourceAdapter;
+  late final SpotifySourceAdapter spotifyAdapter;
   late final AppleMusicSourceAdapter appleMusicAdapter;
   late final InternetArchiveSourceAdapter internetArchiveAdapter;
   late final JamendoSourceAdapter jamendoAdapter;
@@ -203,6 +206,7 @@ class PodController extends ChangeNotifier {
     VoiceRecorderEngine? voiceRecorder,
     LocalAudioSourceAdapter? localAdapter,
     SubsonicSourceAdapter? subsonicAdapter,
+    SpotifySourceAdapter? spotifyAdapter,
     AppleMusicSourceAdapter? appleMusicAdapter,
     InternetArchiveSourceAdapter? internetArchiveAdapter,
     JamendoSourceAdapter? jamendoAdapter,
@@ -218,6 +222,8 @@ class PodController extends ChangeNotifier {
         artworkCache = artworkCache ?? ArtworkCacheManager.instance {
     subsonicSourceAdapter =
         subsonicAdapter ?? SubsonicSourceAdapter(store: this.libraryStore);
+    this.spotifyAdapter =
+        spotifyAdapter ?? SpotifySourceAdapter(store: this.libraryStore);
     this.appleMusicAdapter =
         appleMusicAdapter ?? AppleMusicSourceAdapter(store: this.libraryStore);
     this.internetArchiveAdapter =
@@ -231,6 +237,7 @@ class PodController extends ChangeNotifier {
         createDefaultSourceAdapters(
           localAdapter: localSourceAdapter,
           subsonicAdapter: subsonicSourceAdapter,
+          spotifyAdapter: this.spotifyAdapter,
           appleMusicAdapter: this.appleMusicAdapter,
           internetArchiveAdapter: this.internetArchiveAdapter,
           jamendoAdapter: this.jamendoAdapter,
@@ -378,10 +385,12 @@ class PodController extends ChangeNotifier {
       }
 
       await subsonicSourceAdapter.restorePersistedState();
+      await spotifyAdapter.restorePersistedState();
       await appleMusicAdapter.restorePersistedState();
       await jamendoAdapter.restorePersistedState();
       await soundCloudAdapter.restorePersistedState();
       await reloadSourceCatalog(AudioSourceType.subsonic, notify: false);
+      await reloadSourceCatalog(AudioSourceType.spotify, notify: false);
       await reloadSourceCatalog(AudioSourceType.appleMusic, notify: false);
       await _restorePersistedSourceSessions();
     } catch (_) {
@@ -730,6 +739,87 @@ class PodController extends ChangeNotifier {
     _playbackBySource.remove(AudioSourceType.appleMusic);
     await reloadSourceCatalog(AudioSourceType.appleMusic, notify: false);
     _lastScanMessage = appleMusicAdapter.lastStatusMessage;
+    notifyListeners();
+  }
+
+  /// 配置 Spotify Client ID 与 Redirect URI
+  Future<void> configureSpotifyCredentials({
+    String? clientId,
+    String? redirectUri,
+  }) async {
+    await spotifyAdapter.updateCredentials(
+      clientId: clientId,
+      redirectUri: redirectUri,
+      persist: true,
+    );
+    _lastScanMessage = spotifyAdapter.isConfigured
+        ? '已保存 Spotify OAuth 配置'
+        : '已清空 Spotify Client ID';
+    notifyListeners();
+  }
+
+  /// 发起 Spotify OAuth 2.0 (PKCE) 授权登录
+  Future<String> authorizeSpotifyWithPkce() async {
+    _lastScanMessage = '正在拉起 Spotify OAuth 2.0 (PKCE) 授权...';
+    notifyListeners();
+    final msg = await spotifyAdapter.authorizeWithPkce();
+    _lastScanMessage = msg;
+    if (spotifyAdapter.isNonPremiumAccount) {
+      _capabilityNotice = spotifyAdapter.degradedFeatureHint('not_premium');
+    }
+    notifyListeners();
+    return msg;
+  }
+
+  /// 使用手动粘贴的 OAuth 回调链接完成 PKCE 登录
+  Future<String> completeSpotifyPkceCallback(String callbackUrl) async {
+    _lastScanMessage = '正在验证 Spotify 授权回调并换取令牌...';
+    notifyListeners();
+    final msg = await spotifyAdapter.completePkceCallback(callbackUrl);
+    _lastScanMessage = msg;
+    if (spotifyAdapter.isNonPremiumAccount) {
+      _capabilityNotice = spotifyAdapter.degradedFeatureHint('not_premium');
+    }
+    notifyListeners();
+    return msg;
+  }
+
+  /// 连接本机 SpotifyAppRemote SDK
+  Future<String> connectSpotifyAppRemote() async {
+    _lastScanMessage = '正在连接本机 SpotifyAppRemote...';
+    notifyListeners();
+    final msg = await spotifyAdapter.connectAppRemote();
+    _lastScanMessage = msg;
+    if (!spotifyAdapter.remoteStatus.isConnected) {
+      _capabilityNotice = msg;
+    } else {
+      _capabilityNotice = null;
+    }
+    notifyListeners();
+    return msg;
+  }
+
+  /// 同步 Spotify 个人歌单、收藏曲目与专辑（自动刷新过期登录态）
+  Future<String> syncSpotifyLibrary() async {
+    _lastScanMessage = '正在同步 Spotify 歌单、收藏与专辑...';
+    notifyListeners();
+    final msg = await spotifyAdapter.syncLibrary();
+    if (spotifyAdapter.hasRemoteCatalog) {
+      _playbackBySource.remove(AudioSourceType.spotify);
+      await reloadSourceCatalog(AudioSourceType.spotify, notify: false);
+    }
+    _lastScanMessage = msg;
+    notifyListeners();
+    return msg;
+  }
+
+  /// 退出 Spotify 登录态并清除本地 Token
+  Future<void> logoutSpotify() async {
+    await spotifyAdapter.logout();
+    _playbackBySource.remove(AudioSourceType.spotify);
+    await reloadSourceCatalog(AudioSourceType.spotify, notify: false);
+    _lastScanMessage = spotifyAdapter.lastStatusMessage;
+    _capabilityNotice = null;
     notifyListeners();
   }
 
@@ -1352,6 +1442,17 @@ class PodController extends ChangeNotifier {
               onSelect: () => _push(PodPageType.subsonicSettings, 'Navidrome 配置'),
             ),
           ],
+          if (_activeSource == AudioSourceType.spotify) ...[
+            PodMenuItem(
+              title: spotifyAdapter.isSyncing
+                  ? '正在同步 Spotify...'
+                  : 'Spotify 授权与曲库',
+              trailing: spotifyAdapter.remoteStatus.isConnected
+                  ? 'AppRemote'
+                  : spotifyAdapter.accountTierLabel,
+              onSelect: () => _push(PodPageType.spotifySettings, 'Spotify 配置'),
+            ),
+          ],
           if (_activeSource == AudioSourceType.appleMusic) ...[
             PodMenuItem(
               title: appleMusicAdapter.isLinuxReceiverMode
@@ -1822,6 +1923,15 @@ class PodController extends ChangeNotifier {
                 _push(PodPageType.appleMusicSettings, 'Apple Music'),
           ),
           PodMenuItem(
+            title: 'Spotify (PKCE / Remote)',
+            trailing: spotifyAdapter.remoteStatus.isConnected
+                ? '已连接'
+                : (spotifyAdapter.isLoggedIn
+                    ? spotifyAdapter.accountTierLabel
+                    : (spotifyAdapter.isConfigured ? '待授权' : '未配置')),
+            onSelect: () => _push(PodPageType.spotifySettings, 'Spotify 配置'),
+          ),
+          PodMenuItem(
             title: 'Internet Archive',
             trailing: internetArchiveAdapter.hasRemoteCatalog ? '已同步' : '免Key公开',
             onSelect: () => _push(
@@ -2041,6 +2151,87 @@ class PodController extends ChangeNotifier {
             ),
         ];
 
+      case PodPageType.spotifySettings:
+        return [
+          PodMenuItem(
+            title: 'Client ID 配置',
+            trailing: spotifyAdapter.maskedClientId,
+            onSelect: () => openWheelTextInput(
+              title: 'Spotify Client ID',
+              hint: '填写 Spotify Developer Dashboard 应用 Client ID',
+              initialValue: spotifyAdapter.clientId,
+              onSubmitted: (val) =>
+                  configureSpotifyCredentials(clientId: val),
+            ),
+          ),
+          PodMenuItem(
+            title: 'Redirect URI 回调地址',
+            trailing: spotifyAdapter.redirectUri,
+            onSelect: () => openWheelTextInput(
+              title: 'Spotify Redirect URI',
+              hint: '默认 ultrapod://spotify-callback',
+              initialValue: spotifyAdapter.redirectUri,
+              isUrlField: true,
+              onSubmitted: (val) =>
+                  configureSpotifyCredentials(redirectUri: val),
+            ),
+          ),
+          PodMenuItem(
+            title: spotifyAdapter.isLoggedIn
+                ? '重新 OAuth PKCE 授权'
+                : 'OAuth 2.0 (PKCE) 授权登录',
+            trailing: spotifyAdapter.accountTierLabel,
+            hasChevron: false,
+            onSelect: () async {
+              await authorizeSpotifyWithPkce();
+            },
+          ),
+          PodMenuItem(
+            title: '粘贴 OAuth 回调链接',
+            trailing: '桌面/手动',
+            onSelect: () => openWheelTextInput(
+              title: '粘贴 Spotify 回调 URI',
+              hint: 'ultrapod://spotify-callback?code=...&state=...',
+              initialValue: '',
+              isUrlField: true,
+              onSubmitted: (val) async {
+                if (val.trim().isNotEmpty) {
+                  await completeSpotifyPkceCallback(val);
+                }
+              },
+            ),
+          ),
+          PodMenuItem(
+            title: spotifyAdapter.isSyncing
+                ? '正在同步 Spotify...'
+                : '同步歌单、收藏与专辑',
+            trailing: spotifyAdapter.hasRemoteCatalog ? '已同步' : 'Web API',
+            hasChevron: false,
+            onSelect: () async {
+              await syncSpotifyLibrary();
+              if (spotifyAdapter.hasRemoteCatalog) {
+                await switchSource(AudioSourceType.spotify);
+              }
+            },
+          ),
+          PodMenuItem(
+            title: '连接本机 SpotifyAppRemote',
+            trailing: spotifyAdapter.remoteStatus.connectionState.label,
+            hasChevron: false,
+            onSelect: () async {
+              await connectSpotifyAppRemote();
+            },
+          ),
+          if (spotifyAdapter.isLoggedIn || spotifyAdapter.hasRemoteCatalog)
+            PodMenuItem(
+              title: '退出登录并清除令牌',
+              hasChevron: false,
+              onSelect: () {
+                logoutSpotify();
+              },
+            ),
+        ];
+
       case PodPageType.subsonicSettings:
         final cfg = subsonicSourceAdapter.config;
         final cache = subsonicSourceAdapter.offlineCache;
@@ -2215,6 +2406,9 @@ class PodController extends ChangeNotifier {
     if (_activeSource == AudioSourceType.appleMusic) {
       return appleMusicAdapter.degradedFeatureHint(featureKey);
     }
+    if (_activeSource == AudioSourceType.spotify) {
+      return spotifyAdapter.degradedFeatureHint(featureKey);
+    }
     switch (featureKey) {
       case 'speed':
         return '${_activeSource.label} 暂不支持 0.1x–2.0x 倍速播放';
@@ -2239,7 +2433,8 @@ class PodController extends ChangeNotifier {
         track.sourceType == AudioSourceType.subsonic;
     final showOfflineDegraded =
         track != null && !activeCapabilities.supportsOfflineCache &&
-        track.sourceType == AudioSourceType.appleMusic;
+        (track.sourceType == AudioSourceType.appleMusic ||
+            track.sourceType == AudioSourceType.spotify);
     final alreadyOffline = canOfflineSubsonic &&
         subsonicSourceAdapter.offlineCache.isTrackCached(track.id);
     return [

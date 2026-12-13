@@ -1100,6 +1100,9 @@ class _RightPreviewPane extends StatelessWidget {
     if (controller.currentPage == PodPageType.appleMusicSettings) {
       return _AppleMusicPreviewPane(skin: skin, controller: controller);
     }
+    if (controller.currentPage == PodPageType.spotifySettings) {
+      return _SpotifyPreviewPane(skin: skin, controller: controller);
+    }
     if (controller.currentPage == PodPageType.openSourceSettings) {
       return _OpenSourcePreviewPane(skin: skin, controller: controller);
     }
@@ -2818,6 +2821,102 @@ class _AppleMusicPreviewPane extends StatelessWidget {
               caps.isReceiverOnly
                   ? '接收模式: AirPlay 2'
                   : '倍速:${caps.supportsPlaybackSpeed ? "开" : "不支持"} · 离线:${caps.supportsOfflineCache ? "开" : "DRM限制"}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: skin.primaryText,
+                fontSize: 9,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if ((controller.capabilityNotice ?? controller.lastScanMessage) !=
+              null) ...[
+            const SizedBox(height: 6),
+            Text(
+              (controller.capabilityNotice ?? controller.lastScanMessage)!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: skin.accent, fontSize: 9),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Spotify (OAuth 2.0 PKCE + App Remote) 配置页右侧状态与错误提示预览面板
+class _SpotifyPreviewPane extends StatelessWidget {
+  final SkinModel skin;
+  final PodController controller;
+
+  const _SpotifyPreviewPane({
+    required this.skin,
+    required this.controller,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final adapter = controller.spotifyAdapter;
+    final remote = adapter.remoteStatus;
+    final titleLine = adapter.isLoggedIn
+        ? '● ${adapter.accountDisplayName.isEmpty ? "Spotify 已登录" : adapter.accountDisplayName} (${adapter.accountTierLabel})'
+        : (adapter.isConfigured ? '○ 待 OAuth PKCE 授权' : '○ 未配置 Client ID');
+    final subLine = adapter.isNonPremiumAccount
+        ? '非 Premium 仅支持浏览，完整点播需 Premium'
+        : (remote.isConnected
+            ? 'SpotifyAppRemote 已连接，支持实时控制'
+            : 'App Remote: ${remote.connectionState.label}');
+
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: skin.accent.withValues(alpha: 0.14),
+              border: Border.all(
+                color: skin.accent.withValues(alpha: 0.35),
+                width: 1.2,
+              ),
+            ),
+            child: Icon(Icons.graphic_eq_rounded, size: 26, color: skin.accent),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            titleLine,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: adapter.isLoggedIn ? skin.accent : skin.primaryText,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subLine,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: skin.secondaryText, fontSize: 9.5),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: skin.statusBarBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: skin.divider, width: 0.8),
+            ),
+            child: Text(
+              'OAuth PKCE · ${adapter.isNonPremiumAccount ? "免费版受限" : (remote.isConnected ? "Remote 在线" : "Web API 浏览")}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(

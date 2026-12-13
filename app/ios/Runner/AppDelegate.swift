@@ -4,6 +4,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var appleMusicHandler: AppleMusicChannelHandler?
+  private var spotifyHandler: SpotifyChannelHandler?
 
   override func application(
     _ application: UIApplication,
@@ -14,8 +15,8 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    appleMusicHandler = AppleMusicChannelHandler.register(
-      with: engineBridge.applicationRegistrar.messenger()
-    )
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    appleMusicHandler = AppleMusicChannelHandler.register(with: messenger)
+    spotifyHandler = SpotifyChannelHandler.register(with: messenger)
   }
 }

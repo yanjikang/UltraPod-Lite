@@ -83,9 +83,9 @@
 - [x] 针对 Apple Music 特性适配 UI 能力边界（如不支持离线文件导出、不支持倍速等能力降级提示）
 
 ### 3.2 Spotify 适配
-- [ ] 接入 Spotify OAuth 2.0 (PKCE) 授权与 Web API（浏览个人歌单、收藏、专辑）
-- [ ] **iOS / Android 端**：通过 Platform Channel 接入 `SpotifyAppRemote` SDK（控制本机 Spotify App 播放、队列与状态同步）
-- [ ] 完善登录态刷新、未安装官方客户端/非 Premium 账号时的友好错误提示
+- [x] 接入 Spotify OAuth 2.0 (PKCE) 授权与 Web API（浏览个人歌单、收藏、专辑）
+- [x] **iOS / Android 端**：通过 Platform Channel 接入 `SpotifyAppRemote` SDK（控制本机 Spotify App 播放、队列与状态同步）
+- [x] 完善登录态刷新、未安装官方客户端/非 Premium 账号时的友好错误提示
 
 ### Phase 3 验收标准
 - iOS 真机可正常授权并控制 Apple Music 与 Spotify 播放；Android 真机可控制 Spotify 及授权播放 Apple Music。
