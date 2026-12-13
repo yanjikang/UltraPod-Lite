@@ -124,6 +124,7 @@
 
 | 完成时间 (Time) | 任务模块 (Scope) | Git Commit 记录 | 核心交付内容与修改文件 (Deliverables) | 状态 |
 | --- | --- | --- | --- | --- |
+| `2026-12-13 11:03` | 60fps 拟物微交互与动效升级 (`ui`) | `feat(ui): add 60fps micro-interactions for ClickWheel, menus, NowPlaying and AlbumFlow` | 升级 `click_wheel.dart`（四向 3D 物理翘板按压、极坐标角速度动态阻尼、松手 1~3 格轻惯性尾滑、渐隐跟手光晕与步进刻度脉冲）与 `pod_screen.dart`（二级菜单 `AnimatedPositioned` 滑动高亮游标与触顶触底橡皮筋微弹、播放页封面呼吸缩放/矢量变形图标/Hi-Fi 格式微标/转盘快进 Scrubber 弹性波形与等宽时间气泡、主页弹性曲线/毛玻璃胶囊条/3 柱律动小 EQ、Album Flow 专辑主色环境弥散光晕及嵌入式视口边框），新增 `micro_interactions_test.dart`（全量 28 项测试通过） | 已完成 |
 | `2026-12-09 11:28` | 原生手机端 Edge-to-Edge 全屏外壳 (`ui`) | `feat(ui): switch app shell to native Edge-to-Edge full-screen mobile layout` | 移除 `main.dart` 中早期网页原型留下的外边框、假刘海与底部 `_PreviewToolbar` 调试栏，改为沉浸式状态栏 + 49%/51% 上下二分自适应全屏手机布局 | 已完成 |
 | `2026-12-09 10:59` | Windows 中文路径 Android 构建兼容 (`root`) | `chore(root): allow non-ASCII project path in Android gradle.properties` | 在 `app/android/gradle.properties` 中添加 `android.overridePathCheck=true`，修复 Windows 中文目录名下 Android Gradle Plugin 路径校验拦截 | 已完成 |
 | `2026-12-08 21:41` | 开放曲库接入与 Phase 2 收官 (`audio`) | `feat(audio): integrate Internet Archive, Jamendo and SoundCloud open source adapters` | 接入 `InternetArchiveSourceAdapter`（免 Key 检索与公开档案流）、`JamendoSourceAdapter`（独立音乐曲库与 24h 电台流）、`SoundCloudSourceAdapter`（Client ID 配置与公开 progressive 流解析），同步更新 `DEVELOPMENT_PLAN.md` Phase 2 完成状态（24 项测试全通） | 已完成 |
