@@ -1097,6 +1097,9 @@ class _RightPreviewPane extends StatelessWidget {
         controller.currentPage == PodPageType.subsonicSettings) {
       return _SubsonicStatusPreviewPane(skin: skin, controller: controller);
     }
+    if (controller.currentPage == PodPageType.appleMusicSettings) {
+      return _AppleMusicPreviewPane(skin: skin, controller: controller);
+    }
     if (controller.currentPage == PodPageType.openSourceSettings) {
       return _OpenSourcePreviewPane(skin: skin, controller: controller);
     }
@@ -2182,7 +2185,9 @@ class _LyricsOverlay extends StatelessWidget {
         : '';
     final currText = (activeIdx >= 0 && activeIdx < doc.lines.length)
         ? doc.lines[activeIdx].text
-        : '暂无歌词 · 转动转盘快进快退';
+        : (!controller.activeCapabilities.supportsLyrics
+            ? '${controller.activeSource.label} 暂不开放同步歌词文本'
+            : '暂无歌词 · 转动转盘快进快退');
     final nextText = (activeIdx >= 0 && activeIdx + 1 < doc.lines.length)
         ? doc.lines[activeIdx + 1].text
         : '再按中心键打开播放控制面板';
@@ -2245,70 +2250,111 @@ class _NowPlayingControlHud extends StatelessWidget {
     final sel = controls.isEmpty
         ? 0
         : controller.nowPlayingControlIndex.clamp(0, controls.length - 1);
+    final notice = controller.capabilityNotice;
 
     return Container(
       color: skin.screenBezel.withValues(alpha: 0.78),
       padding: const EdgeInsets.fromLTRB(16, 46, 16, 72),
       child: Center(
-        child: Container(
-          decoration: BoxDecoration(
-            color: skin.statusBarBg.withValues(alpha: 0.94),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: skin.divider, width: 1),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: ListView.builder(
-            shrinkWrap: true,
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            itemCount: controls.length,
-            itemBuilder: (context, index) {
-              final item = controls[index];
-              final isSelected = index == sel;
-              return Container(
-                height: 27,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: isSelected
-                    ? BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [skin.highlightBg, skin.highlightBgBottom],
-                        ),
-                      )
-                    : null,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: isSelected
-                              ? skin.highlightText
-                              : skin.primaryText,
-                          fontSize: 12,
-                          fontWeight:
-                              isSelected ? FontWeight.w600 : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                    if (item.trailing != null && item.trailing!.isNotEmpty)
-                      Text(
-                        item.trailing!,
-                        style: TextStyle(
-                          color: isSelected
-                              ? skin.highlightText
-                              : skin.secondaryText,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                  ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: skin.statusBarBg.withValues(alpha: 0.94),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: skin.divider, width: 1),
                 ),
-              );
-            },
-          ),
+                clipBehavior: Clip.antiAlias,
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  itemCount: controls.length,
+                  itemBuilder: (context, index) {
+                    final item = controls[index];
+                    final isSelected = index == sel;
+                    return Container(
+                      height: 27,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: isSelected
+                          ? BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  skin.highlightBg,
+                                  skin.highlightBgBottom,
+                                ],
+                              ),
+                            )
+                          : null,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: isSelected
+                                    ? skin.highlightText
+                                    : skin.primaryText,
+                                fontSize: 12,
+                                fontWeight: isSelected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                          if (item.trailing != null &&
+                              item.trailing!.isNotEmpty)
+                            Text(
+                              item.trailing!,
+                              style: TextStyle(
+                                color: isSelected
+                                    ? skin.highlightText
+                                    : skin.secondaryText,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            if (notice != null && notice.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Container(
+                key: const ValueKey('capability-degraded-notice'),
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: skin.statusBarBg.withValues(alpha: 0.95),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: skin.accent.withValues(alpha: 0.55),
+                    width: 0.9,
+                  ),
+                ),
+                child: Text(
+                  notice,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: skin.accent,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -2685,6 +2731,107 @@ class _SubsonicStatusPreviewPane extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               controller.lastScanMessage!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: skin.accent, fontSize: 9),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Apple Music (MusicKit) 配置页右侧状态与能力边界预览面板
+class _AppleMusicPreviewPane extends StatelessWidget {
+  final SkinModel skin;
+  final PodController controller;
+
+  const _AppleMusicPreviewPane({
+    required this.skin,
+    required this.controller,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final adapter = controller.appleMusicAdapter;
+    final status = adapter.platformStatus;
+    final caps = adapter.getCapabilities();
+    final titleLine = adapter.isLinuxReceiverMode
+        ? '● AirPlay 2 接收端'
+        : (adapter.isAuthorized
+            ? '● MusicKit 已授权'
+            : '○ ${status.authStatus.label}');
+    final subLine = adapter.isLinuxReceiverMode
+        ? '仅支持 iOS 隔空投屏播放'
+        : (adapter.isExternalPlaybackReady
+            ? '原生 DRM 播放器已就绪 (ALAC)'
+            : '无倍速 · 无离线导出 · 只读队列');
+
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: skin.accent.withValues(alpha: 0.14),
+              border: Border.all(
+                color: skin.accent.withValues(alpha: 0.35),
+                width: 1.2,
+              ),
+            ),
+            child: Icon(Icons.music_note_rounded, size: 26, color: skin.accent),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            titleLine,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: adapter.isAuthorized ? skin.accent : skin.primaryText,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subLine,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: skin.secondaryText, fontSize: 9.5),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: skin.statusBarBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: skin.divider, width: 0.8),
+            ),
+            child: Text(
+              caps.isReceiverOnly
+                  ? '接收模式: AirPlay 2'
+                  : '倍速:${caps.supportsPlaybackSpeed ? "开" : "不支持"} · 离线:${caps.supportsOfflineCache ? "开" : "DRM限制"}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: skin.primaryText,
+                fontSize: 9,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if ((controller.capabilityNotice ?? controller.lastScanMessage) !=
+              null) ...[
+            const SizedBox(height: 6),
+            Text(
+              (controller.capabilityNotice ?? controller.lastScanMessage)!,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,

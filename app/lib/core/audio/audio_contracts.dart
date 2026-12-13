@@ -1,12 +1,53 @@
 import 'dart:async';
 import '../models/audio_models.dart';
 
+/// 外部/商业流媒体原生播放器上报的实时状态快照（MusicKit / SpotifyAppRemote / Linux Daemon）
+class RemotePlaybackSnapshot {
+  final bool isPlaying;
+  final Duration position;
+  final Duration? duration;
+  final String? trackId;
+  final String? errorMessage;
+
+  const RemotePlaybackSnapshot({
+    required this.isPlaying,
+    required this.position,
+    this.duration,
+    this.trackId,
+    this.errorMessage,
+  });
+}
+
+/// 商业流媒体原生播放控制后端契约（用于 DRM 音频无法交由 just_audio 裸流解码的场景）
+abstract class ExternalPlaybackBackend {
+  /// 当前原生通道是否已完成授权/连接并可直接接管播放
+  bool get isExternalPlaybackReady;
+
+  /// 原生播放器实时播放状态与进度事件流
+  Stream<RemotePlaybackSnapshot> get playbackStateStream;
+
+  Future<void> playQueue(List<TrackModel> queue, {int startIndex = 0});
+  Future<void> play();
+  Future<void> pause();
+  Future<void> stop();
+  Future<void> seek(Duration position);
+  Future<void> skipToNext();
+  Future<void> skipToPrevious();
+  Future<void> dispose();
+}
+
 /// 统一音源适配器契约（所有本地/流媒体/开放曲库音源均须实现）
 abstract class AudioSourceAdapter {
   AudioSourceType get sourceType;
 
   /// 声明当前音源支持的能力边界
   SourceCapabilities getCapabilities();
+
+  /// 若当前音源由原生 DRM 播放器或外部设备接管播放，则返回对应的外部播放控制后端
+  ExternalPlaybackBackend? get externalPlayback => null;
+
+  /// 能力边界与降级提示文案（供设置页与播放控制浮层展示）
+  List<String> get capabilityNotices => const [];
 
   /// 获取当前音源下的歌单列表
   Future<List<PlaylistModel>> fetchPlaylists();

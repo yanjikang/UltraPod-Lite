@@ -78,9 +78,9 @@
 ## Phase 3：商业流媒体平台适配（iOS / Android）
 
 ### 3.1 Apple Music 适配（MusicKit）
-- [ ] **iOS 端**：编写 Swift Platform Channel 对接系统 `MusicKit`（授权登录、读取资料库歌单/专辑、调用 `ApplicationMusicPlayer` 控制播放与读取进度）
-- [ ] **Android 端**：编写 Kotlin Platform Channel 接入官方 `MusicKit for Android` SDK（处理官方 App 授权与回放控制）
-- [ ] 针对 Apple Music 特性适配 UI 能力边界（如不支持离线文件导出、不支持倍速等能力降级提示）
+- [x] **iOS 端**：编写 Swift Platform Channel 对接系统 `MusicKit`（授权登录、读取资料库歌单/专辑、调用 `ApplicationMusicPlayer` 控制播放与读取进度）
+- [x] **Android 端**：编写 Kotlin Platform Channel 接入官方 `MusicKit for Android` SDK（处理官方 App 授权与回放控制）
+- [x] 针对 Apple Music 特性适配 UI 能力边界（如不支持离线文件导出、不支持倍速等能力降级提示）
 
 ### 3.2 Spotify 适配
 - [ ] 接入 Spotify OAuth 2.0 (PKCE) 授权与 Web API（浏览个人歌单、收藏、专辑）

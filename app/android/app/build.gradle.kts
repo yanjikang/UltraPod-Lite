@@ -47,3 +47,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // 自动加载开发者放置于 app/android/app/libs/ 的官方商用 SDK（MusicKit for Android / Spotify App Remote AAR）
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
+}

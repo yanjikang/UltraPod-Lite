@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import '../../features/voice_memos/voice_recorder_service.dart';
+import '../../sources/apple_music/apple_music_source_adapter.dart';
 import '../../sources/catalog_source_adapters.dart';
 import '../../sources/local/local_library_store.dart';
 import '../../sources/local/local_music_scanner.dart';
@@ -67,6 +68,7 @@ enum PodPageType {
   settings,
   sourceAccounts,
   subsonicSettings,
+  appleMusicSettings,
   openSourceSettings,
   wheelTextInput,
   speedControl,
@@ -110,6 +112,7 @@ class PodController extends ChangeNotifier {
   final LocalLibraryStore libraryStore;
   final ArtworkCacheManager artworkCache;
   late final SubsonicSourceAdapter subsonicSourceAdapter;
+  late final AppleMusicSourceAdapter appleMusicAdapter;
   late final InternetArchiveSourceAdapter internetArchiveAdapter;
   late final JamendoSourceAdapter jamendoAdapter;
   late final SoundCloudSourceAdapter soundCloudAdapter;
@@ -119,6 +122,7 @@ class PodController extends ChangeNotifier {
   bool _isScanningLocal = false;
   bool _isDownloadingOffline = false;
   String? _lastScanMessage;
+  String? _capabilityNotice;
   WheelTextInputSession? _wheelInputSession;
   late final Future<void> ready;
 
@@ -128,6 +132,8 @@ class PodController extends ChangeNotifier {
   late final StreamSubscription<bool> _playingSub;
   late final StreamSubscription<void> _completedSub;
   late final StreamSubscription<double> _memoAmpSub;
+  final List<StreamSubscription<RemotePlaybackSnapshot>> _externalPlaybackSubs =
+      [];
 
   final List<_MenuFrame> _stack = [
     _MenuFrame(pageType: PodPageType.mainMenu, title: 'UltraPod'),
@@ -197,6 +203,7 @@ class PodController extends ChangeNotifier {
     VoiceRecorderEngine? voiceRecorder,
     LocalAudioSourceAdapter? localAdapter,
     SubsonicSourceAdapter? subsonicAdapter,
+    AppleMusicSourceAdapter? appleMusicAdapter,
     InternetArchiveSourceAdapter? internetArchiveAdapter,
     JamendoSourceAdapter? jamendoAdapter,
     SoundCloudSourceAdapter? soundCloudAdapter,
@@ -211,6 +218,8 @@ class PodController extends ChangeNotifier {
         artworkCache = artworkCache ?? ArtworkCacheManager.instance {
     subsonicSourceAdapter =
         subsonicAdapter ?? SubsonicSourceAdapter(store: this.libraryStore);
+    this.appleMusicAdapter =
+        appleMusicAdapter ?? AppleMusicSourceAdapter(store: this.libraryStore);
     this.internetArchiveAdapter =
         internetArchiveAdapter ?? InternetArchiveSourceAdapter();
     this.jamendoAdapter =
@@ -222,6 +231,7 @@ class PodController extends ChangeNotifier {
         createDefaultSourceAdapters(
           localAdapter: localSourceAdapter,
           subsonicAdapter: subsonicSourceAdapter,
+          appleMusicAdapter: this.appleMusicAdapter,
           internetArchiveAdapter: this.internetArchiveAdapter,
           jamendoAdapter: this.jamendoAdapter,
           soundCloudAdapter: this.soundCloudAdapter,
@@ -296,6 +306,39 @@ class PodController extends ChangeNotifier {
       }
       _onTrackCompleted();
     });
+
+    for (final entry in _adapters.entries) {
+      final external = entry.value.externalPlayback;
+      if (external == null) continue;
+      final source = entry.key;
+      _externalPlaybackSubs.add(
+        external.playbackStateStream.listen((snapshot) {
+          if (_playingMemoId != null || _activeSource != source) return;
+          if (!external.isExternalPlaybackReady) return;
+          final cur = playbackStateFor(source);
+          var nextIdx = cur.currentIndex;
+          if (snapshot.trackId != null && snapshot.trackId!.isNotEmpty) {
+            final found =
+                cur.queue.indexWhere((t) => t.id == snapshot.trackId);
+            if (found >= 0) {
+              nextIdx = found;
+            }
+          }
+          _playbackBySource[source] = cur.copyWith(
+            currentIndex: nextIdx,
+            isPlaying: snapshot.isPlaying,
+            position: snapshot.position,
+            duration: snapshot.duration ?? cur.duration,
+            errorMessage: snapshot.errorMessage,
+          );
+          if (snapshot.errorMessage != null &&
+              snapshot.errorMessage!.isNotEmpty) {
+            _capabilityNotice = snapshot.errorMessage;
+          }
+          notifyListeners();
+        }),
+      );
+    }
   }
 
   Future<void> _bootstrapCatalogsSync({required bool autoPlayOnBoot}) async {
@@ -335,9 +378,11 @@ class PodController extends ChangeNotifier {
       }
 
       await subsonicSourceAdapter.restorePersistedState();
+      await appleMusicAdapter.restorePersistedState();
       await jamendoAdapter.restorePersistedState();
       await soundCloudAdapter.restorePersistedState();
       await reloadSourceCatalog(AudioSourceType.subsonic, notify: false);
+      await reloadSourceCatalog(AudioSourceType.appleMusic, notify: false);
       await _restorePersistedSourceSessions();
     } catch (_) {
       // 忽略无权限环境，回退内置演示曲库
@@ -358,7 +403,29 @@ class PodController extends ChangeNotifier {
   bool get isScanningLocal => _isScanningLocal;
   bool get isDownloadingOffline => _isDownloadingOffline;
   String? get lastScanMessage => _lastScanMessage;
+  String? get capabilityNotice => _capabilityNotice;
   WheelTextInputSession? get wheelInputSession => _wheelInputSession;
+
+  ExternalPlaybackBackend? get _activeExternalBackend {
+    if (_playingMemoId != null) return null;
+    final backend = activeAdapter.externalPlayback;
+    if (backend != null && backend.isExternalPlaybackReady) {
+      return backend;
+    }
+    return null;
+  }
+
+  void showCapabilityNotice(String message) {
+    _capabilityNotice = message;
+    _lastScanMessage = message;
+    notifyListeners();
+  }
+
+  void clearCapabilityNotice() {
+    if (_capabilityNotice == null) return;
+    _capabilityNotice = null;
+    notifyListeners();
+  }
 
   static String _sessionStorageKey(AudioSourceType source) =>
       'source_playback_session_${source.name}_v1';
@@ -621,6 +688,48 @@ class PodController extends ChangeNotifier {
     _lastScanMessage = soundCloudAdapter.isConfigured
         ? '已保存 SoundCloud Client ID'
         : '已清空 SoundCloud Client ID';
+    notifyListeners();
+  }
+
+  /// 发起 Apple Music 原生授权（iOS MusicKit / Android MusicKit App 授权）
+  Future<String> authorizeAppleMusic() async {
+    _lastScanMessage = '正在连接 Apple Music 授权...';
+    notifyListeners();
+    final msg = await appleMusicAdapter.authorize();
+    _lastScanMessage = msg;
+    notifyListeners();
+    return msg;
+  }
+
+  /// 配置 Apple Music Developer Token (Android / REST API 所需)
+  Future<void> configureAppleMusicDeveloperToken(String token) async {
+    await appleMusicAdapter.updateDeveloperToken(token, persist: true);
+    _lastScanMessage = appleMusicAdapter.hasDeveloperToken
+        ? '已保存 Apple Developer Token'
+        : '已清空 Apple Developer Token';
+    notifyListeners();
+  }
+
+  /// 同步 Apple Music 资料库歌单、专辑与单曲
+  Future<String> syncAppleMusicLibrary() async {
+    _lastScanMessage = '正在同步 Apple Music 资料库...';
+    notifyListeners();
+    final msg = await appleMusicAdapter.syncLibrary();
+    if (appleMusicAdapter.hasRemoteCatalog) {
+      _playbackBySource.remove(AudioSourceType.appleMusic);
+      await reloadSourceCatalog(AudioSourceType.appleMusic, notify: false);
+    }
+    _lastScanMessage = msg;
+    notifyListeners();
+    return msg;
+  }
+
+  /// 退出并清除 Apple Music 本地会话令牌
+  Future<void> clearAppleMusicSession() async {
+    await appleMusicAdapter.clearSession();
+    _playbackBySource.remove(AudioSourceType.appleMusic);
+    await reloadSourceCatalog(AudioSourceType.appleMusic, notify: false);
+    _lastScanMessage = appleMusicAdapter.lastStatusMessage;
     notifyListeners();
   }
 
@@ -1058,14 +1167,20 @@ class PodController extends ChangeNotifier {
   /// 切换激活音源：保存原音源队列与断点进度，恢复目标音源独立会话
   Future<void> switchSource(AudioSourceType target) async {
     if (target == _activeSource) return;
+    final prevExternal = _activeExternalBackend;
     if (playbackState.isPlaying) {
-      await playerEngine.pause();
+      if (prevExternal != null) {
+        await prevExternal.pause();
+      } else {
+        await playerEngine.pause();
+      }
       _playbackBySource[_activeSource] =
           playbackState.copyWith(isPlaying: false);
     }
     unawaited(persistSourceSession(_activeSource));
 
     _activeSource = target;
+    _capabilityNotice = null;
     _nowPlayingOverlay = NowPlayingOverlayMode.none;
     _nowPlayingSpeedScrubLocked = false;
     _albumFlowFlipped = false;
@@ -1073,13 +1188,16 @@ class PodController extends ChangeNotifier {
 
     final targetState = playbackState;
     final targetTrack = targetState.currentTrack;
-    if (targetTrack != null) {
+    final nextExternal = _activeExternalBackend;
+    if (targetTrack != null && nextExternal == null) {
       await playerEngine.loadTrack(
         targetTrack,
         initialPosition: targetState.position,
         autoPlay: false,
       );
-      await playerEngine.setSpeed(targetState.speed);
+      if (activeCapabilities.supportsPlaybackSpeed) {
+        await playerEngine.setSpeed(targetState.speed);
+      }
       unawaited(_hydrateLyricsIfNeeded(targetTrack));
     }
     notifyListeners();
@@ -1232,6 +1350,20 @@ class PodController extends ChangeNotifier {
                   ? '离线 ${subsonicSourceAdapter.offlineCache.cachedTrackCount} 首'
                   : '',
               onSelect: () => _push(PodPageType.subsonicSettings, 'Navidrome 配置'),
+            ),
+          ],
+          if (_activeSource == AudioSourceType.appleMusic) ...[
+            PodMenuItem(
+              title: appleMusicAdapter.isLinuxReceiverMode
+                  ? 'AirPlay 2 投屏接收端'
+                  : (appleMusicAdapter.isSyncing
+                      ? '正在同步 Apple Music...'
+                      : 'Apple Music 授权与资料库'),
+              trailing: appleMusicAdapter.isLinuxReceiverMode
+                  ? 'AirPlay 2'
+                  : (appleMusicAdapter.isAuthorized ? '已授权' : 'MusicKit'),
+              onSelect: () =>
+                  _push(PodPageType.appleMusicSettings, 'Apple Music'),
             ),
           ],
           if (_activeSource == AudioSourceType.internetArchive ||
@@ -1650,7 +1782,10 @@ class PodController extends ChangeNotifier {
                 : '不支持',
             hasChevron: activeCapabilities.supportsPlaybackSpeed,
             onSelect: () {
-              if (!activeCapabilities.supportsPlaybackSpeed) return;
+              if (!activeCapabilities.supportsPlaybackSpeed) {
+                showCapabilityNotice(_degradedHintFor('speed'));
+                return;
+              }
               _push(PodPageType.speedControl, '播放倍速');
             },
           ),
@@ -1664,6 +1799,7 @@ class PodController extends ChangeNotifier {
 
       case PodPageType.sourceAccounts:
         final subCfg = subsonicSourceAdapter.config;
+        final amStatus = appleMusicAdapter.platformStatus;
         return [
           PodMenuItem(
             title: 'Navidrome / OpenSubsonic',
@@ -1674,6 +1810,16 @@ class PodController extends ChangeNotifier {
                 : '未配置',
             onSelect: () =>
                 _push(PodPageType.subsonicSettings, 'Navidrome 配置'),
+          ),
+          PodMenuItem(
+            title: 'Apple Music (MusicKit)',
+            trailing: appleMusicAdapter.isLinuxReceiverMode
+                ? 'AirPlay 2'
+                : (appleMusicAdapter.isAuthorized
+                    ? '已授权'
+                    : amStatus.authStatus.label),
+            onSelect: () =>
+                _push(PodPageType.appleMusicSettings, 'Apple Music'),
           ),
           PodMenuItem(
             title: 'Internet Archive',
@@ -1830,6 +1976,69 @@ class PodController extends ChangeNotifier {
               }
             },
           ),
+        ];
+
+      case PodPageType.appleMusicSettings:
+        final status = appleMusicAdapter.platformStatus;
+        final isLinux = appleMusicAdapter.isLinuxReceiverMode;
+        return [
+          PodMenuItem(
+            title: isLinux
+                ? 'AirPlay 2 接收模式'
+                : (appleMusicAdapter.isAuthorized
+                    ? '刷新 MusicKit 授权状态'
+                    : '授权连接 Apple Music'),
+            trailing: isLinux ? '仅接收' : status.authStatus.label,
+            hasChevron: false,
+            onSelect: () async {
+              await authorizeAppleMusic();
+            },
+          ),
+          PodMenuItem(
+            title: appleMusicAdapter.isSyncing
+                ? '正在同步 Apple Music...'
+                : '同步资料库歌单与专辑',
+            trailing: appleMusicAdapter.hasRemoteCatalog
+                ? '${currentTracks.length} 首'
+                : 'MusicKit',
+            hasChevron: false,
+            onSelect: () async {
+              await syncAppleMusicLibrary();
+              if (appleMusicAdapter.hasRemoteCatalog) {
+                await switchSource(AudioSourceType.appleMusic);
+              }
+            },
+          ),
+          PodMenuItem(
+            title: 'Developer Token (Android/API)',
+            trailing: appleMusicAdapter.maskedDeveloperToken,
+            onSelect: () => openWheelTextInput(
+              title: 'Apple Developer Token',
+              hint: 'iOS 可留空；Android/REST 需填写 JWT Token',
+              initialValue: appleMusicAdapter.developerToken,
+              obscureText: true,
+              onSubmitted: configureAppleMusicDeveloperToken,
+            ),
+          ),
+          PodMenuItem(
+            title: '能力边界说明',
+            trailing: '无倍速/无导出',
+            hasChevron: false,
+            onSelect: () {
+              showCapabilityNotice(
+                appleMusicAdapter.capabilityNotices.join('；'),
+              );
+            },
+          ),
+          if (appleMusicAdapter.isAuthorized ||
+              appleMusicAdapter.hasRemoteCatalog)
+            PodMenuItem(
+              title: '退出并清除本地会话',
+              hasChevron: false,
+              onSelect: () {
+                clearAppleMusicSession();
+              },
+            ),
         ];
 
       case PodPageType.subsonicSettings:
@@ -2002,14 +2211,36 @@ class PodController extends ChangeNotifier {
     }
   }
 
+  String _degradedHintFor(String featureKey) {
+    if (_activeSource == AudioSourceType.appleMusic) {
+      return appleMusicAdapter.degradedFeatureHint(featureKey);
+    }
+    switch (featureKey) {
+      case 'speed':
+        return '${_activeSource.label} 暂不支持 0.1x–2.0x 倍速播放';
+      case 'offline':
+        return '${_activeSource.label} 不支持离线文件导出';
+      case 'queue':
+        return '${_activeSource.label} 播放队列由远程客户端托管，不支持自由重排';
+      case 'receiver':
+        return '${_activeSource.label} 当前为投屏接收端模式，请在发射端设备控制';
+      default:
+        return '${_activeSource.label} 暂不支持此功能';
+    }
+  }
+
   /// Now Playing 快捷控制浮层（中心键进入）的盲操菜单项
   List<PodMenuItem> nowPlayingControlItems() {
     final track = playingTrack;
     final canSpeed = activeCapabilities.supportsPlaybackSpeed;
-    final canOffline = track != null &&
+    final canQueueEdit = activeCapabilities.supportsQueueEdit;
+    final canOfflineSubsonic = track != null &&
         activeCapabilities.supportsOfflineCache &&
         track.sourceType == AudioSourceType.subsonic;
-    final alreadyOffline = canOffline &&
+    final showOfflineDegraded =
+        track != null && !activeCapabilities.supportsOfflineCache &&
+        track.sourceType == AudioSourceType.appleMusic;
+    final alreadyOffline = canOfflineSubsonic &&
         subsonicSourceAdapter.offlineCache.isTrackCached(track.id);
     return [
       PodMenuItem(
@@ -2020,10 +2251,13 @@ class PodController extends ChangeNotifier {
       ),
       PodMenuItem(
         title: _nowPlayingSpeedScrubLocked ? '● 转盘精调倍速中' : '播放倍速 (0.1x–2.0x)',
-        trailing: canSpeed ? '${speed.toStringAsFixed(1)}x' : '不支持',
+        trailing: canSpeed ? '${speed.toStringAsFixed(1)}x' : '不支持(DRM)',
         hasChevron: false,
         onSelect: () {
-          if (!canSpeed) return;
+          if (!canSpeed) {
+            showCapabilityNotice(_degradedHintFor('speed'));
+            return;
+          }
           _nowPlayingSpeedScrubLocked = !_nowPlayingSpeedScrubLocked;
           notifyListeners();
         },
@@ -2041,7 +2275,7 @@ class PodController extends ChangeNotifier {
           hasChevron: false,
           onSelect: () => toggleFavorite(track),
         ),
-      if (canOffline)
+      if (canOfflineSubsonic)
         PodMenuItem(
           title: _isDownloadingOffline ? '正在下载离线缓存...' : '离线无损缓存',
           trailing: alreadyOffline ? '✓ 已缓存' : '⬇ 下载',
@@ -2052,10 +2286,20 @@ class PodController extends ChangeNotifier {
             }
           },
         ),
+      if (showOfflineDegraded)
+        PodMenuItem(
+          title: '离线文件导出',
+          trailing: '受 DRM 限制',
+          hasChevron: false,
+          onSelect: () => showCapabilityNotice(_degradedHintFor('offline')),
+        ),
       PodMenuItem(
         title: '播放队列管理',
-        trailing: '${playbackState.queue.length} 首',
+        trailing: canQueueEdit ? '${playbackState.queue.length} 首' : '只读',
         onSelect: () {
+          if (!canQueueEdit) {
+            showCapabilityNotice(_degradedHintFor('queue'));
+          }
           _nowPlayingSpeedScrubLocked = false;
           _nowPlayingOverlay = NowPlayingOverlayMode.none;
           _push(PodPageType.queue, '播放队列');
@@ -2080,8 +2324,13 @@ class PodController extends ChangeNotifier {
     bool openNowPlaying = false,
   }) async {
     if (tracks.isEmpty) return;
+    if (activeCapabilities.isReceiverOnly) {
+      showCapabilityNotice(_degradedHintFor('receiver'));
+      return;
+    }
     _playingMemoId = null;
     _memoPlaybackPosition = Duration.zero;
+    _capabilityNotice = null;
     final idx = startIndex.clamp(0, tracks.length - 1);
     final shuffled = _buildShuffledOrder(tracks.length, anchorIndex: idx);
     final selected = tracks[idx];
@@ -2102,13 +2351,19 @@ class PodController extends ChangeNotifier {
       notifyListeners();
     }
 
-    await playerEngine.loadTrack(
-      selected,
-      initialPosition: Duration.zero,
-      autoPlay: true,
-    );
-    if (activeCapabilities.supportsPlaybackSpeed) {
-      await playerEngine.setSpeed(playbackState.speed);
+    final external = _activeExternalBackend;
+    if (external != null) {
+      await playerEngine.pause();
+      await external.playQueue(tracks, startIndex: idx);
+    } else {
+      await playerEngine.loadTrack(
+        selected,
+        initialPosition: Duration.zero,
+        autoPlay: true,
+      );
+      if (activeCapabilities.supportsPlaybackSpeed) {
+        await playerEngine.setSpeed(playbackState.speed);
+      }
     }
     unawaited(persistSourceSession(_activeSource));
     unawaited(_hydrateLyricsIfNeeded(selected));
@@ -2116,7 +2371,10 @@ class PodController extends ChangeNotifier {
 
   /// 从当前激活音源队列移除指定下标曲目
   Future<void> removeQueueTrackAt(int index) async {
-    if (!activeCapabilities.supportsQueueEdit) return;
+    if (!activeCapabilities.supportsQueueEdit) {
+      showCapabilityNotice(_degradedHintFor('queue'));
+      return;
+    }
     final cur = playbackState;
     if (index < 0 || index >= cur.queue.length) return;
 
@@ -2148,7 +2406,10 @@ class PodController extends ChangeNotifier {
 
   /// 将队列中某首曲目移至当前播放曲目之后（下一首播放）
   void moveTrackToPlayNext(int index) {
-    if (!activeCapabilities.supportsQueueEdit) return;
+    if (!activeCapabilities.supportsQueueEdit) {
+      showCapabilityNotice(_degradedHintFor('queue'));
+      return;
+    }
     final cur = playbackState;
     if (index < 0 ||
         index >= cur.queue.length ||
@@ -2176,7 +2437,10 @@ class PodController extends ChangeNotifier {
 
   /// 清空当前激活音源播放队列并停止播放
   Future<void> clearQueue() async {
-    if (!activeCapabilities.supportsQueueEdit) return;
+    if (!activeCapabilities.supportsQueueEdit) {
+      showCapabilityNotice(_degradedHintFor('queue'));
+      return;
+    }
     _playbackBySource[_activeSource] = playbackState.copyWith(
       queue: const [],
       currentIndex: 0,
@@ -2203,7 +2467,10 @@ class PodController extends ChangeNotifier {
   }
 
   Future<void> setPlaybackSpeed(double newSpeed) async {
-    if (!activeCapabilities.supportsPlaybackSpeed) return;
+    if (!activeCapabilities.supportsPlaybackSpeed) {
+      showCapabilityNotice(_degradedHintFor('speed'));
+      return;
+    }
     final clamped = (newSpeed.clamp(0.1, 2.0) * 10).round() / 10.0;
     _playbackBySource[_activeSource] = playbackState.copyWith(speed: clamped);
     await playerEngine.setSpeed(clamped);
@@ -2287,6 +2554,10 @@ class PodController extends ChangeNotifier {
   }
 
   Future<void> seekToPosition(Duration targetPos) async {
+    if (activeCapabilities.isReceiverOnly) {
+      showCapabilityNotice(_degradedHintFor('receiver'));
+      return;
+    }
     final totalMs = duration.inMilliseconds;
     final clampedMs =
         totalMs > 0 ? targetPos.inMilliseconds.clamp(0, totalMs) : 0;
@@ -2294,7 +2565,12 @@ class PodController extends ChangeNotifier {
     _playbackBySource[_activeSource] =
         playbackState.copyWith(position: safePos);
     notifyListeners();
-    await playerEngine.seek(safePos);
+    final external = _activeExternalBackend;
+    if (external != null) {
+      await external.seek(safePos);
+    } else {
+      await playerEngine.seek(safePos);
+    }
     unawaited(persistSourceSession(_activeSource));
   }
 
@@ -2307,11 +2583,20 @@ class PodController extends ChangeNotifier {
   }
 
   Future<void> togglePlayPause() async {
+    if (activeCapabilities.isReceiverOnly) {
+      showCapabilityNotice(_degradedHintFor('receiver'));
+      return;
+    }
     final cur = playbackState;
+    final external = _activeExternalBackend;
     if (cur.isPlaying) {
       _playbackBySource[_activeSource] = cur.copyWith(isPlaying: false);
       notifyListeners();
-      await playerEngine.pause();
+      if (external != null) {
+        await external.pause();
+      } else {
+        await playerEngine.pause();
+      }
       unawaited(persistSourceSession(_activeSource));
     } else {
       final track = cur.currentTrack;
@@ -2321,7 +2606,12 @@ class PodController extends ChangeNotifier {
       }
       _playbackBySource[_activeSource] = cur.copyWith(isPlaying: true);
       notifyListeners();
-      await playerEngine.play();
+      if (external != null) {
+        await playerEngine.pause();
+        await external.play();
+      } else {
+        await playerEngine.play();
+      }
     }
   }
 
@@ -2624,11 +2914,20 @@ class PodController extends ChangeNotifier {
       isPlaying: autoPlay,
     );
     notifyListeners();
-    await playerEngine.loadTrack(
-      track,
-      initialPosition: Duration.zero,
-      autoPlay: autoPlay,
-    );
+    final external = _activeExternalBackend;
+    if (external != null) {
+      await playerEngine.pause();
+      await external.playQueue(cur.queue, startIndex: clamped);
+      if (!autoPlay) {
+        await external.pause();
+      }
+    } else {
+      await playerEngine.loadTrack(
+        track,
+        initialPosition: Duration.zero,
+        autoPlay: autoPlay,
+      );
+    }
     unawaited(persistSourceSession(_activeSource));
     unawaited(_hydrateLyricsIfNeeded(track));
   }
@@ -2811,6 +3110,13 @@ class PodController extends ChangeNotifier {
     _playingSub.cancel();
     _completedSub.cancel();
     _memoAmpSub.cancel();
+    for (final sub in _externalPlaybackSubs) {
+      sub.cancel();
+    }
+    _externalPlaybackSubs.clear();
+    for (final adapter in _adapters.values) {
+      adapter.externalPlayback?.dispose();
+    }
     _sleepTimer?.cancel();
     _recordTimer?.cancel();
     voiceRecorder.dispose();

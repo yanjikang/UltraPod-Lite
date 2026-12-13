@@ -1,6 +1,7 @@
 import 'dart:ui' show Color;
 import '../core/audio/audio_contracts.dart';
 import '../core/models/audio_models.dart';
+import 'apple_music/apple_music_source_adapter.dart';
 import 'local/local_library_store.dart';
 import 'open/internet_archive_adapter.dart';
 import 'open/jamendo_source_adapter.dart';
@@ -198,6 +199,7 @@ class PresetCatalogSourceAdapter extends AudioSourceAdapter {
 Map<AudioSourceType, AudioSourceAdapter> createDefaultSourceAdapters({
   LocalAudioSourceAdapter? localAdapter,
   SubsonicSourceAdapter? subsonicAdapter,
+  AppleMusicSourceAdapter? appleMusicAdapter,
   InternetArchiveSourceAdapter? internetArchiveAdapter,
   JamendoSourceAdapter? jamendoAdapter,
   SoundCloudSourceAdapter? soundCloudAdapter,
@@ -205,6 +207,8 @@ Map<AudioSourceType, AudioSourceAdapter> createDefaultSourceAdapters({
 }) {
   final local = localAdapter ?? LocalAudioSourceAdapter();
   final subsonic = subsonicAdapter ?? SubsonicSourceAdapter(store: store);
+  final appleMusic =
+      appleMusicAdapter ?? AppleMusicSourceAdapter(store: store);
   final archive = internetArchiveAdapter ?? InternetArchiveSourceAdapter();
   final jamendo = jamendoAdapter ?? JamendoSourceAdapter(store: store);
   final soundcloud = soundCloudAdapter ?? SoundCloudSourceAdapter(store: store);
@@ -232,27 +236,7 @@ Map<AudioSourceType, AudioSourceAdapter> createDefaultSourceAdapters({
         ),
       ),
     ),
-    AudioSourceType.appleMusic: PresetCatalogSourceAdapter(
-      sourceType: AudioSourceType.appleMusic,
-      capabilities: const SourceCapabilities(
-        canSearch: true,
-        supportsLyrics: true,
-        supportsOfflineCache: false,
-        supportsPlaybackSpeed: false,
-      ),
-      albums: groupTracksIntoAlbums(
-        AudioSourceType.appleMusic,
-        _makeAlbumTracks(
-          source: AudioSourceType.appleMusic,
-          albumId: 'am1',
-          albumTitle: 'Spatial Classics',
-          artist: 'Apple Music Library',
-          primary: const Color(0xFF881337),
-          secondary: const Color(0xFFFB7185),
-          titles: const ['Lossless ALAC', 'AirPlay 2 Ready', 'MusicKit Track'],
-        ),
-      ),
-    ),
+    AudioSourceType.appleMusic: appleMusic,
     AudioSourceType.soundcloud: soundcloud,
     AudioSourceType.jamendo: jamendo,
     AudioSourceType.internetArchive: archive,
