@@ -1,0 +1,97 @@
+name: Build iOS IPA (Unsigned)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_name:
+        description: '可选：覆盖版本号 (CFBundleShortVersionString，如 1.0.0)'
+        required: false
+        default: ''
+      build_number:
+        description: '可选：覆盖构建号 (CFBundleVersion，如 1)'
+        required: false
+        default: ''
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'app/**'
+      - '.github/workflows/build-ios-ipa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Print toolchain versions
+        run: |
+          flutter --version
+          xcodebuild -version
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Precache iOS artifacts
+        run: flutter precache --ios
+
+      - name: Prepare iOS project & CocoaPods (if needed)
+        run: |
+          flutter build ios --config-only --release --no-codesign || true
+          if [ -f ios/Podfile ]; then
+            sed -i '' -E "s/^#?[[:space:]]*platform :ios,.*/platform :ios, '15.0'/" ios/Podfile
+            cd ios
+            pod install --repo-update
+          fi
+
+      - name: Build iOS release app (unsigned)
+        env:
+          INPUT_BUILD_NAME: ${{ github.event.inputs.build_name }}
+          INPUT_BUILD_NUMBER: ${{ github.event.inputs.build_number }}
+        run: |
+          BUILD_ARGS=(--release --no-codesign)
+          if [ -n "$INPUT_BUILD_NAME" ]; then
+            BUILD_ARGS+=(--build-name="$INPUT_BUILD_NAME")
+          fi
+          if [ -n "$INPUT_BUILD_NUMBER" ]; then
+            BUILD_ARGS+=(--build-number="$INPUT_BUILD_NUMBER")
+          fi
+          flutter build ios "${BUILD_ARGS[@]}"
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/ios/iphoneos/Runner.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Runner.app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf build/ios/ipa
+          mkdir -p build/ios/ipa/Payload
+          cp -R "$APP_PATH" build/ios/ipa/Payload/Runner.app
+          cd build/ios/ipa
+          zip -r -9 UltraPod-Lite-unsigned.ipa Payload
+          ls -lh UltraPod-Lite-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UltraPod-Lite-ios-unsigned-ipa
+          path: app/build/ios/ipa/UltraPod-Lite-unsigned.ipa
+          retention-days: 30
+          if-no-files-found: error
