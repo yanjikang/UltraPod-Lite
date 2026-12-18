@@ -2952,20 +2952,39 @@ class _NowPlayingViewState extends State<_NowPlayingView>
               ),
             ),
           ),
-          // 底部暗角过渡遮罩（全屏态适当减轻遮罩，保留通透极光流动）
+          // 底部融合渐变遮罩（全屏态改用专辑深色融合底，避免经典白皮肤下出现惨白灰雾）
           Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [
-                    skin.screenBezel.withValues(alpha: isFullCover ? 0.22 : 0.16),
-                    skin.screenBezel.withValues(alpha: 0.0),
-                    skin.screenBezel.withValues(alpha: isFullCover ? 0.22 : 0.50),
-                    skin.screenBezel.withValues(alpha: isFullCover ? 0.56 : 0.86),
-                  ],
-                  stops: const [0.0, 0.36, 0.72, 1.0],
+                  colors: isFullCover
+                      ? [
+                          Colors.black.withValues(alpha: 0.16),
+                          Colors.transparent,
+                          (Color.lerp(
+                                    album.coverPrimary,
+                                    const Color(0xFF090B10),
+                                    0.66,
+                                  ) ??
+                                  const Color(0xFF090B10))
+                              .withValues(alpha: 0.42),
+                          (Color.lerp(
+                                    album.coverPrimary,
+                                    const Color(0xFF090B10),
+                                    0.72,
+                                  ) ??
+                                  const Color(0xFF090B10))
+                              .withValues(alpha: 0.80),
+                        ]
+                      : [
+                          skin.screenBezel.withValues(alpha: 0.16),
+                          skin.screenBezel.withValues(alpha: 0.0),
+                          skin.screenBezel.withValues(alpha: 0.50),
+                          skin.screenBezel.withValues(alpha: 0.86),
+                        ],
+                  stops: const [0.0, 0.36, 0.66, 1.0],
                 ),
               ),
             ),
@@ -2976,32 +2995,216 @@ class _NowPlayingViewState extends State<_NowPlayingView>
           // 快捷播放控制面板 HUD（按第 2 次中心键切换）
           if (controller.showNowPlayingControls)
             _NowPlayingControlHud(skin: skin, controller: controller),
-          // 全屏动态封面模式：底部悬浮超大号光学染色玻璃舱播放器
+          // 全屏动态封面模式：Apple Music 风格无缝沉浸式底部控制区（去除重复小封面与厚框盒子）
           if (isFullCover)
             Positioned(
-              left: 16,
-              right: 16,
-              bottom: math.max(22.0, MediaQuery.paddingOf(context).bottom + 14.0),
-              child: LiquidGlassMiniPlayer(
+              left: 24,
+              right: 24,
+              bottom: math.max(28.0, MediaQuery.paddingOf(context).bottom + 18.0),
+              child: KeyedSubtree(
                 key: const ValueKey('fullscreen-liquid-glass-player'),
-                skin: skin,
-                album: controller.playingTrack != null ? album : null,
-                title: controller.playingTrack != null
-                    ? controller.playingTrackTitle
-                    : '无曲目',
-                subtitle: controller.playingTrack != null
-                    ? '${album.artist} — ${album.title}'
-                    : '开始播放',
-                progress: controller.progress,
-                position: controller.position,
-                duration: controller.duration,
-                isPlaying: controller.isPlaying,
-                cacheManager: controller.artworkCache,
-                height: 86,
-                onTapArtwork: controller.openCurrentAlbum,
-                onTapBody: controller.toggleFullScreenDynamicCover,
-                onTapOrb: () =>
-                    controller.inputBus.emit(PodInputAction.playPause),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: controller.openCurrentAlbum,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    controller.playingTrack != null
+                                        ? controller.playingTrackTitle
+                                        : '无曲目',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 21,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.3,
+                                      height: 1.15,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    controller.playingTrack != null
+                                        ? '${album.artist} — ${album.title}'
+                                        : '开始播放',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.72),
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              final track = controller.playingTrack;
+                              if (track != null) {
+                                controller.toggleFavorite(track);
+                              }
+                            },
+                            child: Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white.withValues(alpha: 0.14),
+                              ),
+                              child: Icon(
+                                controller.playingTrack?.isFavorite == true
+                                    ? Icons.favorite_rounded
+                                    : Icons.favorite_border_rounded,
+                                size: 17,
+                                color: controller.playingTrack?.isFavorite == true
+                                    ? skin.accent
+                                    : Colors.white.withValues(alpha: 0.88),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+                    // 宽幅丝滑圆角进度条（Apple Music 比例）
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: SizedBox(
+                        height: 4.5,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ColoredBox(
+                              color: Colors.white.withValues(alpha: 0.24),
+                            ),
+                            FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: controller.progress.clamp(0.0, 1.0),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.92),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _fmt(currentSec),
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.65),
+                            fontSize: 10.8,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        Text(
+                          '-${_fmt(math.max(0, totalSec - currentSec))}',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.65),
+                            fontSize: 10.8,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    // 极简对称播放控制栏
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        IconButton(
+                          iconSize: 32,
+                          color: Colors.white.withValues(alpha: 0.88),
+                          onPressed: () =>
+                              controller.inputBus.emit(PodInputAction.prevTrack),
+                          icon: const Icon(Icons.fast_rewind_rounded),
+                        ),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () =>
+                              controller.inputBus.emit(PodInputAction.playPause),
+                          child: Container(
+                            width: 64,
+                            height: 64,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withValues(alpha: 0.14),
+                            ),
+                            child: Icon(
+                              controller.isPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 38,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          iconSize: 32,
+                          color: Colors.white.withValues(alpha: 0.88),
+                          onPressed: () =>
+                              controller.inputBus.emit(PodInputAction.nextTrack),
+                          icon: const Icon(Icons.fast_forward_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    // 底部轻盈辅助动作（歌词 / 退出全屏 / 曲库封面菜单）
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        IconButton(
+                          iconSize: 20,
+                          color: controller.showLyrics
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.58),
+                          onPressed: () =>
+                              controller.inputBus.emit(PodInputAction.select),
+                          icon: const Icon(Icons.lyrics_outlined),
+                        ),
+                        IconButton(
+                          iconSize: 20,
+                          color: Colors.white.withValues(alpha: 0.58),
+                          onPressed: controller.toggleFullScreenDynamicCover,
+                          icon: const Icon(Icons.fullscreen_exit_rounded),
+                        ),
+                        IconButton(
+                          iconSize: 20,
+                          color: Colors.white.withValues(alpha: 0.58),
+                          onPressed: controller.openCurrentAlbum,
+                          icon: const Icon(Icons.album_outlined),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             )
           else

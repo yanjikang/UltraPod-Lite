@@ -1080,15 +1080,19 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
     final kbY = widget.isPlaying ? 0.016 * math.cos(t * 0.9) : 0.0;
 
     if (bytes != null && bytes.isNotEmpty) {
-      // Apple Music 经典构图：大幅流动模糊同图氛围底 + 清晰微景深主封面
+      // Apple Music 级全屏构图：大幅丝绒流体模糊背景 + 无边框大封面 + 播停呼吸缩放
+      final deepTint = Color.lerp(album.coverPrimary, const Color(0xFF0A0D14), 0.58) ??
+          const Color(0xFF0A0D14);
       return Stack(
         fit: StackFit.expand,
         children: [
+          // 底层：超高半径模糊的同图色场，完全化开原图边缘与杂乱细节
+          ColoredBox(color: deepTint),
           Transform.scale(
-            scale: 1.24 + (widget.isPlaying ? 0.05 * math.sin(t) : 0.0),
-            alignment: Alignment(kbX * 8, kbY * 8),
+            scale: 1.48 + (widget.isPlaying ? 0.08 * math.sin(t) : 0.0),
+            alignment: Alignment(kbX * 6, kbY * 6),
             child: ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+              imageFilter: ImageFilter.blur(sigmaX: 56, sigmaY: 56),
               child: Image.memory(
                 bytes,
                 fit: BoxFit.cover,
@@ -1096,33 +1100,71 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
               ),
             ),
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.24),
+          // 流动液态双色弥散光（避免原图过暗或过白时发灰发脏）
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(
+                    0.45 * math.sin(t * 0.8),
+                    -0.38 + 0.28 * math.cos(t * 0.7),
+                  ),
+                  radius: 1.15,
+                  colors: [
+                    album.coverSecondary.withValues(alpha: 0.28),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            ),
+          ),
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(
+                    -0.42 * math.cos(t * 0.9),
+                    0.52 + 0.22 * math.sin(t * 0.6),
+                  ),
+                  radius: 1.2,
+                  colors: [
+                    album.coverPrimary.withValues(alpha: 0.34),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
             ),
           ),
           if (widget.isFullScreen)
             Align(
-              alignment: const Alignment(0, -0.26),
+              alignment: const Alignment(0, -0.36),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final cardSize = (constraints.maxWidth * 0.72).clamp(180.0, 290.0);
-                  return Transform.scale(
-                    scale: kbScale,
+                  final cardSize =
+                      (constraints.maxWidth * 0.80).clamp(220.0, 326.0);
+                  return AnimatedScale(
+                    scale: widget.isPlaying ? 1.0 : 0.86,
+                    duration: const Duration(milliseconds: 340),
+                    curve: Curves.easeOutCubic,
                     child: Container(
                       width: cardSize,
                       height: cardSize,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.26),
-                          width: 1.0,
-                        ),
+                        borderRadius: BorderRadius.circular(18),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.44),
-                            blurRadius: 36,
-                            offset: const Offset(0, 18),
+                            color: Colors.black.withValues(
+                              alpha: widget.isPlaying ? 0.38 : 0.28,
+                            ),
+                            blurRadius: widget.isPlaying ? 46 : 30,
+                            offset: Offset(0, widget.isPlaying ? 24 : 16),
+                            spreadRadius: -4,
+                          ),
+                          BoxShadow(
+                            color: album.coverPrimary.withValues(alpha: 0.30),
+                            blurRadius: 34,
+                            offset: const Offset(0, 12),
+                            spreadRadius: -8,
                           ),
                         ],
                       ),
@@ -1147,23 +1189,6 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
                 gaplessPlayback: true,
               ),
             ),
-          IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment(
-                    0.32 * math.sin(t),
-                    -0.25 + 0.22 * math.cos(t * 0.8),
-                  ),
-                  radius: 0.95,
-                  colors: [
-                    album.coverPrimary.withValues(alpha: 0.16),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
         ],
       );
     }
