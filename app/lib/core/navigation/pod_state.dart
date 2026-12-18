@@ -3037,6 +3037,43 @@ class PodController extends ChangeNotifier {
     }
   }
 
+  /// 快捷跳转：打开当前歌曲所属专辑的曲目页
+  void openCurrentAlbum() {
+    final album = playingAlbum;
+    if (currentPage == PodPageType.albumTracks &&
+        _stack.last.contextData == album.id) {
+      return;
+    }
+    _push(
+      PodPageType.albumTracks,
+      album.title,
+      contextData: album.id,
+    );
+  }
+
+  /// 快捷跳转：打开全幅正在播放封面页
+  void openNowPlaying() {
+    if (currentPage == PodPageType.nowPlaying) return;
+    _nowPlayingOverlay = NowPlayingOverlayMode.none;
+    _nowPlayingSpeedScrubLocked = false;
+    _push(PodPageType.nowPlaying, '正在播放');
+  }
+
+  /// 触屏/鼠标直选菜单项（选中并可选经由统一输入总线触发确认进入）
+  void selectMenuIndex(int index, {bool activate = false}) {
+    final items = currentItems();
+    if (items.isEmpty) return;
+    final clamped = index.clamp(0, items.length - 1);
+    final changed = _stack.last.selectedIndex != clamped;
+    _stack.last.selectedIndex = clamped;
+    if (changed || !activate) {
+      notifyListeners();
+    }
+    if (activate) {
+      inputBus.emit(PodInputAction.select);
+    }
+  }
+
   void _push(PodPageType type, String title, {Object? contextData}) {
     _lastTransitionIsPush = true;
     _stack.add(

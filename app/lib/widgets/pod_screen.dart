@@ -736,11 +736,21 @@ class _HomeCarouselView extends StatelessWidget {
                     child: AnimatedOpacity(
                       duration: const Duration(milliseconds: 200),
                       opacity: opacity,
-                      child: _HomeAppTile(
-                        meta: _apps[i],
-                        skin: skin,
-                        isFocused: delta == 0,
-                        isPlaying: controller.isPlaying,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => controller.selectMenuIndex(
+                            i,
+                            activate: delta == 0,
+                          ),
+                          child: _HomeAppTile(
+                            meta: _apps[i],
+                            skin: skin,
+                            isFocused: delta == 0,
+                            isPlaying: controller.isPlaying,
+                          ),
+                        ),
                       ),
                     ),
                   );
@@ -808,63 +818,76 @@ class _HomeCarouselView extends StatelessWidget {
               }),
             ),
             const SizedBox(height: 12),
-            // 极简悬浮播放条
+            // 极简悬浮播放条（点封面进入所属专辑页，点文字/空白区域进入正在播放页）
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Container(
-                height: 48,
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                decoration: BoxDecoration(
-                  color: skin.statusBarBg.withValues(alpha: isLight ? 0.92 : 0.88),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: skin.divider.withValues(alpha: 0.85),
-                    width: 0.8,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    _AlbumArtBox(
-                      album: album,
-                      size: 34,
-                      cacheManager: controller.artworkCache,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            controller.playingTrackTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: skin.primaryText,
-                              fontSize: 11.8,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 2.5),
-                          Text(
-                            album.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: skin.secondaryText,
-                              fontSize: 9.8,
-                            ),
-                          ),
-                        ],
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: controller.openNowPlaying,
+                  child: Container(
+                    height: 48,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: skin.statusBarBg
+                          .withValues(alpha: isLight ? 0.92 : 0.88),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: skin.divider.withValues(alpha: 0.85),
+                        width: 0.8,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    _MiniEqualizerBars(
-                      isPlaying: controller.isPlaying,
-                      color: skin.accent,
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: controller.openCurrentAlbum,
+                          child: _AlbumArtBox(
+                            album: album,
+                            size: 34,
+                            cacheManager: controller.artworkCache,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                controller.playingTrackTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: skin.primaryText,
+                                  fontSize: 11.8,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2.5),
+                              Text(
+                                album.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: skin.secondaryText,
+                                  fontSize: 9.8,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _MiniEqualizerBars(
+                          isPlaying: controller.isPlaying,
+                          color: skin.accent,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                     ),
-                    const SizedBox(width: 4),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -1170,64 +1193,74 @@ class _SplitMenuViewState extends State<_SplitMenuView>
                             ),
                           );
                         },
-                        child: SizedBox(
-                          height: _itemHeight,
-                          child: AnimatedPadding(
-                            duration: const Duration(milliseconds: 120),
-                            curve: Curves.easeOutCubic,
-                            padding: EdgeInsets.only(
-                              left: isSelected ? 22 : 18,
-                              right: 18,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => controller.selectMenuIndex(
+                              index,
+                              activate: true,
                             ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    item.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: isSelected
-                                          ? skin.highlightText
-                                          : skin.primaryText,
-                                      fontSize: skin.itemSize + 0.2,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                    ),
-                                  ),
+                            child: SizedBox(
+                              height: _itemHeight,
+                              child: AnimatedPadding(
+                                duration: const Duration(milliseconds: 120),
+                                curve: Curves.easeOutCubic,
+                                padding: EdgeInsets.only(
+                                  left: isSelected ? 22 : 18,
+                                  right: 18,
                                 ),
-                                if (item.trailing != null &&
-                                    item.trailing!.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 4),
-                                    child: Text(
-                                      item.trailing!,
-                                      style: TextStyle(
-                                        color: isSelected
-                                            ? skin.highlightText
-                                                .withValues(alpha: 0.85)
-                                            : skin.secondaryText
-                                                .withValues(alpha: 0.8),
-                                        fontSize: 10.2,
-                                        fontWeight: FontWeight.w500,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        item.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: isSelected
+                                              ? skin.highlightText
+                                              : skin.primaryText,
+                                          fontSize: skin.itemSize + 0.2,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                if (item.hasChevron)
-                                  Icon(
-                                    Icons.chevron_right_rounded,
-                                    size: 16,
-                                    color: isSelected
-                                        ? skin.highlightText
-                                            .withValues(alpha: 0.92)
-                                        : skin.secondaryText
-                                            .withValues(alpha: 0.55),
-                                  ),
-                              ],
+                                    if (item.trailing != null &&
+                                        item.trailing!.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(right: 4),
+                                        child: Text(
+                                          item.trailing!,
+                                          style: TextStyle(
+                                            color: isSelected
+                                                ? skin.highlightText
+                                                    .withValues(alpha: 0.85)
+                                                : skin.secondaryText
+                                                    .withValues(alpha: 0.8),
+                                            fontSize: 10.2,
+                                            fontWeight: FontWeight.w500,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    if (item.hasChevron)
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 16,
+                                        color: isSelected
+                                            ? skin.highlightText
+                                                .withValues(alpha: 0.92)
+                                            : skin.secondaryText
+                                                .withValues(alpha: 0.55),
+                                      ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -1624,11 +1657,18 @@ class _VinylArtworkPreviewStageState extends State<_VinylArtworkPreviewStage>
                     ),
                   ),
                 ),
-                // 前景实体专辑封套
-                _AlbumArtBox(
-                  album: album,
-                  size: 92,
-                  cacheManager: controller.artworkCache,
+                // 前景实体专辑封套（点按直接进入所属专辑曲目页）
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: controller.openCurrentAlbum,
+                    child: _AlbumArtBox(
+                      album: album,
+                      size: 92,
+                      cacheManager: controller.artworkCache,
+                    ),
+                  ),
                 ),
               ],
             ),
