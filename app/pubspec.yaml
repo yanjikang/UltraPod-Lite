@@ -74,6 +74,9 @@ flutter:
     - assets/skins/obsidian_black/skin.json
     - assets/skins/classic_white/skin.json
     - assets/covers/midnight_analog.jpg
+    - assets/covers/silver_aluminum.jpg
+    - assets/covers/sunset_drive.jpg
+    - assets/covers/lossless_archive.jpg
 
   # To add assets to your application, add an assets section, like this:
   # assets:

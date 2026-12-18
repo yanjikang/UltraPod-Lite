@@ -129,6 +129,7 @@ class LocalAudioSourceAdapter extends AudioSourceAdapter {
       folder: 'Music/Acoustic',
       primary: const Color(0xFF374151),
       secondary: const Color(0xFFD1D5DB),
+      artworkPath: 'asset:assets/covers/silver_aluminum.jpg',
       titles: const ['Brushed Metal', '01:45 AM', 'Headphone Jack'],
     ),
     ..._makeAlbumTracks(
@@ -139,6 +140,7 @@ class LocalAudioSourceAdapter extends AudioSourceAdapter {
       folder: 'Music/FM_Tapes',
       primary: const Color(0xFF9A3412),
       secondary: const Color(0xFFFB923C),
+      artworkPath: 'asset:assets/covers/sunset_drive.jpg',
       titles: const ['Coastline', 'Golden Hour', 'Static Glow'],
     ),
     ..._makeAlbumTracks(
@@ -149,6 +151,7 @@ class LocalAudioSourceAdapter extends AudioSourceAdapter {
       folder: 'Music/HiRes_FLAC',
       primary: const Color(0xFF065F46),
       secondary: const Color(0xFF34D399),
+      artworkPath: 'asset:assets/covers/lossless_archive.jpg',
       titles: const ['FLAC 24bit Test', 'Warm Tube', 'Silent Room'],
     ),
   ];
