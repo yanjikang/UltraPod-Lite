@@ -253,7 +253,7 @@ class PodScreen extends StatelessWidget {
                               secondaryColor:
                                   skin.highlightText.withValues(alpha: 0.78),
                               accentColor: skin.accent,
-                              charging: true,
+                              charging: false,
                             ),
                           ],
                         ),
@@ -336,25 +336,66 @@ class _StatusBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final parent = controller.parentTitle;
     final depth = controller.stackDepth;
+    final isHome = depth <= 1;
+    final isLight = skin.screenBg.computeLuminance() > 0.5;
     final progress = controller.progress.clamp(0.0, 1.0);
+
+    // 与主页顶部背景保持同一基色，实现真正无界一体化顶栏（消除割裂灰条）
+    final blendedTop = Color.lerp(
+          skin.screenBg,
+          isLight ? Colors.white : skin.statusBarBg,
+          isLight ? 0.55 : 0.45,
+        ) ??
+        skin.screenBg;
+
+    final badgeBg = isLight
+        ? skin.primaryText.withValues(alpha: 0.048)
+        : Colors.white.withValues(alpha: 0.075);
+    final badgeBorder = isLight
+        ? skin.primaryText.withValues(alpha: 0.09)
+        : Colors.white.withValues(alpha: 0.12);
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: skin.statusBarBg,
+        color: isHome ? blendedTop : skin.screenBg,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(16, topPadding, 16, 7),
+            padding: EdgeInsets.fromLTRB(18, topPadding + 4, 18, isHome ? 8 : 9),
             child: Row(
               children: [
-                _MorphPlayPauseIcon(
-                  isPlaying: controller.isPlaying,
-                  size: 13.5,
-                  color: controller.isPlaying ? skin.accent : skin.secondaryText,
-                ),
-                const SizedBox(width: 7),
+                if (isHome) ...[
+                  // 主页极简状态微点（播放态亮起强调色，暂停态柔和中性灰，告别笨拙双竖线）
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 240),
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: controller.isPlaying
+                          ? skin.accent
+                          : skin.secondaryText.withValues(alpha: 0.42),
+                      boxShadow: controller.isPlaying
+                          ? [
+                              BoxShadow(
+                                color: skin.accent.withValues(alpha: 0.45),
+                                blurRadius: 6,
+                              ),
+                            ]
+                          : const [],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ] else if (controller.isPlaying) ...[
+                  _MorphPlayPauseIcon(
+                    isPlaying: true,
+                    size: 12,
+                    color: skin.accent,
+                  ),
+                  const SizedBox(width: 7),
+                ],
                 Expanded(
                   child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 220),
@@ -384,26 +425,28 @@ class _StatusBar extends StatelessWidget {
                           Flexible(
                             flex: 0,
                             child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 64),
+                              constraints: const BoxConstraints(maxWidth: 68),
                               child: Text(
                                 parent,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: skin.secondaryText.withValues(alpha: 0.72),
-                                  fontSize: 11,
+                                  color: skin.secondaryText
+                                      .withValues(alpha: 0.72),
+                                  fontSize: 11.5,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),
                           ),
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
                             child: Text(
                               '›',
                               style: TextStyle(
-                                color: skin.secondaryText.withValues(alpha: 0.5),
-                                fontSize: 12,
+                                color:
+                                    skin.secondaryText.withValues(alpha: 0.46),
+                                fontSize: 12.5,
                               ),
                             ),
                           ),
@@ -414,9 +457,9 @@ class _StatusBar extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: skin.primaryText,
-                              fontSize: 13,
+                              fontSize: isHome ? 15.0 : 14.0,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: -0.1,
+                              letterSpacing: isHome ? -0.35 : -0.15,
                             ),
                           ),
                         ),
@@ -424,14 +467,43 @@ class _StatusBar extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  controller.activeSource.badge,
-                  style: TextStyle(
-                    color: skin.secondaryText.withValues(alpha: 0.78),
-                    fontSize: 9.2,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.6,
+                const SizedBox(width: 10),
+                // 精致音源微胶囊（替代突兀裸文本）
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: badgeBorder, width: 0.6),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 4,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: controller.isPlaying
+                              ? skin.accent
+                              : skin.secondaryText.withValues(alpha: 0.65),
+                        ),
+                      ),
+                      const SizedBox(width: 4.5),
+                      Text(
+                        controller.activeSource.badge,
+                        style: TextStyle(
+                          color: skin.primaryText.withValues(alpha: 0.68),
+                          fontSize: 8.6,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.55,
+                          height: 1.0,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -439,39 +511,62 @@ class _StatusBar extends StatelessWidget {
                   primaryColor: skin.primaryText,
                   secondaryColor: skin.secondaryText,
                   accentColor: skin.accent,
-                  charging: true,
+                  charging: false,
                 ),
               ],
             ),
           ),
-          // 底边极细分割线 + 隐形播放进度微光丝线
-          SizedBox(
-            height: 1.5,
-            width: double.infinity,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: skin.divider.withValues(alpha: 0.7),
-                  ),
+          // 主页彻底去除生硬横线；子菜单使用内缩呼吸发丝线与播放进度微光丝
+          if (!isHome)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: SizedBox(
+                height: 1.0,
+                width: double.infinity,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: ColoredBox(
+                        color: skin.divider.withValues(alpha: 0.55),
+                      ),
+                    ),
+                    if (progress > 0.005)
+                      FractionallySizedBox(
+                        widthFactor: progress,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: skin.accent.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                if (progress > 0.005)
-                  FractionallySizedBox(
+              ),
+            )
+          else if (controller.isPlaying && progress > 0.005)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: SizedBox(
+                height: 1.0,
+                width: double.infinity,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
                     widthFactor: progress,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           colors: [
-                            skin.accent.withValues(alpha: 0.35),
-                            skin.accent,
+                            skin.accent.withValues(alpha: 0.15),
+                            skin.accent.withValues(alpha: 0.70),
                           ],
                         ),
                       ),
                     ),
                   ),
-              ],
+                ),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -479,6 +574,7 @@ class _StatusBar extends StatelessWidget {
 }
 
 /// 拟物精密电池电量微图标
+/// 现代极简细线单色电池图标（修长比例 + 柔和圆角 + 纯净高对比填充）
 class _MiniBatteryGlyph extends StatelessWidget {
   final Color primaryColor;
   final Color secondaryColor;
@@ -494,39 +590,44 @@ class _MiniBatteryGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final rimColor = primaryColor.withValues(alpha: 0.34);
+    final fillColor = charging
+        ? accentColor.withValues(alpha: 0.92)
+        : primaryColor.withValues(alpha: 0.82);
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 20,
+          width: 21,
           height: 10.5,
-          padding: const EdgeInsets.all(1.5),
+          padding: const EdgeInsets.all(1.7),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(3.2),
             border: Border.all(
-              color: secondaryColor.withValues(alpha: 0.75),
-              width: 0.9,
+              color: rimColor,
+              width: 0.95,
             ),
           ),
           child: FractionallySizedBox(
             alignment: Alignment.centerLeft,
-            widthFactor: 0.82,
+            widthFactor: 0.84,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: charging ? accentColor : primaryColor,
-                borderRadius: BorderRadius.circular(1.2),
+                color: fillColor,
+                borderRadius: BorderRadius.circular(1.4),
               ),
             ),
           ),
         ),
-        const SizedBox(width: 1),
+        const SizedBox(width: 1.2),
         Container(
-          width: 1.6,
-          height: 4.5,
+          width: 1.5,
+          height: 4.0,
           decoration: BoxDecoration(
-            color: secondaryColor.withValues(alpha: 0.75),
+            color: rimColor,
             borderRadius: const BorderRadius.horizontal(
-              right: Radius.circular(1.2),
+              right: Radius.circular(1.4),
             ),
           ),
         ),
