@@ -638,85 +638,7 @@ class _MiniEqualizerBarsState extends State<_MiniEqualizerBars>
   }
 }
 
-/// 每次挂载或 [trigger] 变更时触发一次斜向玻璃高光掠过（自然结束，不挂起 pumpAndSettle）
-class _SpecularSheen extends StatefulWidget {
-  final Object? trigger;
-  final BorderRadius borderRadius;
-  final double intensity;
-  final Duration duration;
-
-  const _SpecularSheen({
-    required this.trigger,
-    required this.borderRadius,
-    this.intensity = 0.42,
-    this.duration = const Duration(milliseconds: 560),
-  });
-
-  @override
-  State<_SpecularSheen> createState() => _SpecularSheenState();
-}
-
-class _SpecularSheenState extends State<_SpecularSheen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(vsync: this, duration: widget.duration)
-      ..forward();
-  }
-
-  @override
-  void didUpdateWidget(covariant _SpecularSheen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.trigger != widget.trigger) {
-      _ctrl.forward(from: 0.0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: ClipRRect(
-        borderRadius: widget.borderRadius,
-        child: AnimatedBuilder(
-          animation: _ctrl,
-          builder: (context, _) {
-            final t = Curves.easeOutCubic.transform(_ctrl.value);
-            if (_ctrl.value <= 0.0 || _ctrl.value >= 1.0) {
-              return const SizedBox.shrink();
-            }
-            final beginX = -1.8 + t * 3.6;
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment(beginX, -1.0),
-                  end: Alignment(beginX + 0.72, 1.0),
-                  colors: [
-                    Colors.white.withValues(alpha: 0.0),
-                    Colors.white.withValues(alpha: widget.intensity),
-                    Colors.white.withValues(alpha: 0.0),
-                  ],
-                  stops: const [0.0, 0.5, 1.0],
-                ),
-              ),
-              child: const SizedBox.expand(),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-/// UltraPod 纯净光学主页：极光弥散光晕 + 3D 弧形水晶图标队列 + 流光掠过 + 极简悬浮播放舱
+/// UltraPod 极简现代主页：纯净哑光留白 + 等粗几何线条圆角图标队列 + 极简悬浮播放条
 class _HomeCarouselView extends StatelessWidget {
   final SkinModel skin;
   final PodController controller;
@@ -728,36 +650,26 @@ class _HomeCarouselView extends StatelessWidget {
       title: '音乐',
       subtitle: '曲库与音源',
       kind: HomeAppIconKind.music,
-      colorTop: Color(0xFFB5414F),
-      colorBottom: Color(0xFF4A131C),
     ),
     _HomeAppMeta(
       title: 'Album Flow',
-      subtitle: '3D 专辑封面流',
+      subtitle: '专辑封面流',
       kind: HomeAppIconKind.albumFlow,
-      colorTop: Color(0xFF3E689E),
-      colorBottom: Color(0xFF102242),
     ),
     _HomeAppMeta(
       title: '语音备忘录',
       subtitle: 'Voice Memos',
       kind: HomeAppIconKind.voiceMemos,
-      colorTop: Color(0xFFD67B3A),
-      colorBottom: Color(0xFF4F2009),
     ),
     _HomeAppMeta(
       title: '正在播放',
       subtitle: 'Now Playing',
       kind: HomeAppIconKind.nowPlaying,
-      colorTop: Color(0xFF288E89),
-      colorBottom: Color(0xFF07282C),
     ),
     _HomeAppMeta(
       title: '设置',
-      subtitle: '皮肤与系统',
+      subtitle: '外观与系统',
       kind: HomeAppIconKind.settings,
-      colorTop: Color(0xFF6B717E),
-      colorBottom: Color(0xFF1A1C22),
     ),
   ];
 
@@ -774,108 +686,77 @@ class _HomeCarouselView extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 极克制的经典丝纹底色（大幅降噪，突出光影与空间）
-        CustomPaint(
-          painter: _RetroStripeBgPainter(
-            baseColor: skin.screenBg,
-            stripeColor: skin.divider.withValues(alpha: isLight ? 0.24 : 0.16),
-          ),
-        ),
-        // 随焦点应用动态流转的双层柔和极光弥散光晕
-        Positioned.fill(
-          child: IgnorePointer(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 520),
-              curve: Curves.easeOutCubic,
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment(
-                    (focusIdx - 2) * 0.14,
-                    -0.28,
-                  ),
-                  radius: 0.92,
-                  colors: [
-                    focusedApp.colorTop.withValues(alpha: isLight ? 0.20 : 0.30),
-                    focusedApp.colorBottom.withValues(alpha: isLight ? 0.06 : 0.12),
-                    skin.screenBg.withValues(alpha: 0.0),
-                  ],
-                  stops: const [0.0, 0.46, 1.0],
-                ),
-              ),
+        // 纯净素雅哑光背景（零杂乱条纹、零浮夸彩光）
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color.lerp(
+                      skin.screenBg,
+                      isLight ? Colors.white : skin.statusBarBg,
+                      isLight ? 0.55 : 0.45,
+                    ) ??
+                    skin.screenBg,
+                skin.screenBg,
+              ],
             ),
           ),
         ),
         Column(
           children: [
-            // 中央 3D 弧形景深大图标队列
+            // 中央极简横向图标队列
             Expanded(
-              child: TweenAnimationBuilder<double>(
-                tween: Tween<double>(begin: 0.92, end: 1.0),
-                duration: const Duration(milliseconds: 420),
-                curve: Curves.easeOutBack,
-                builder: (context, openScale, child) => Transform.scale(
-                  scale: openScale,
-                  child: child,
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: List.generate(_apps.length, (i) {
-                    final delta = i - focusIdx;
-                    final absDelta = delta.abs();
-                    if (absDelta > 2) return const SizedBox.shrink();
+              child: Stack(
+                alignment: Alignment.center,
+                children: List.generate(_apps.length, (i) {
+                  final delta = i - focusIdx;
+                  final absDelta = delta.abs();
+                  if (absDelta > 2) return const SizedBox.shrink();
 
-                    final offsetX = delta == 0
-                        ? 0.0
-                        : delta.sign * (108.0 + (absDelta - 1) * 70.0);
-                    final offsetY = delta == 0
-                        ? -6.0
-                        : (absDelta == 1 ? 6.0 : 18.0);
-                    final scale = delta == 0
-                        ? 1.04
-                        : (absDelta == 1 ? 0.68 : 0.48);
-                    final rotY = delta == 0
-                        ? 0.0
-                        : (delta > 0 ? -0.36 : 0.36);
-                    final opacity = delta == 0
-                        ? 1.0
-                        : (absDelta == 1 ? 0.62 : 0.22);
+                  final offsetX = delta == 0
+                      ? 0.0
+                      : delta.sign * (108.0 + (absDelta - 1) * 76.0);
+                  final offsetY = delta == 0 ? -4.0 : 2.0;
+                  final scale = delta == 0
+                      ? 1.0
+                      : (absDelta == 1 ? 0.72 : 0.54);
+                  final opacity = delta == 0
+                      ? 1.0
+                      : (absDelta == 1 ? 0.55 : 0.18);
 
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 340),
-                      curve: Curves.easeOutBack,
-                      transform: Matrix4.identity()
-                        ..setEntry(3, 2, 0.0024)
-                        ..translateByDouble(offsetX, offsetY, -absDelta * 40.0, 1.0)
-                        ..rotateY(rotY)
-                        ..scaleByDouble(scale, scale, 1.0, 1.0),
-                      transformAlignment: Alignment.center,
-                      child: AnimatedOpacity(
-                        duration: const Duration(milliseconds: 220),
-                        opacity: opacity,
-                        child: _HomeAppTile(
-                          meta: _apps[i],
-                          isFocused: delta == 0,
-                          focusTrigger: delta == 0 ? focusIdx : -1,
-                        ),
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 280),
+                    curve: Curves.easeOutCubic,
+                    transform: Matrix4.identity()
+                      ..translateByDouble(offsetX, offsetY, 0.0, 1.0)
+                      ..scaleByDouble(scale, scale, 1.0, 1.0),
+                    transformAlignment: Alignment.center,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 200),
+                      opacity: opacity,
+                      child: _HomeAppTile(
+                        meta: _apps[i],
+                        skin: skin,
+                        isFocused: delta == 0,
+                        isPlaying: controller.isPlaying,
                       ),
-                    );
-                  }),
-                ),
+                    ),
+                  );
+                }),
               ),
             ),
-            // 焦点标题与副标题（平滑上下轻浮切换）
+            // 简洁标题与副标题
             AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
+              duration: const Duration(milliseconds: 180),
               transitionBuilder: (child, anim) => FadeTransition(
                 opacity: anim,
                 child: SlideTransition(
                   position: Tween<Offset>(
-                    begin: const Offset(0, 0.22),
+                    begin: const Offset(0, 0.16),
                     end: Offset.zero,
-                  ).animate(CurvedAnimation(
-                    parent: anim,
-                    curve: Curves.easeOutCubic,
-                  )),
+                  ).animate(anim),
                   child: child,
                 ),
               ),
@@ -886,118 +767,104 @@ class _HomeCarouselView extends StatelessWidget {
                     focusedApp.title,
                     style: TextStyle(
                       color: skin.primaryText,
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: 0.1,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     focusIdx == 0
-                        ? '${controller.activeSource.label} · 按中心键进入'
+                        ? controller.activeSource.label
                         : focusedApp.subtitle,
                     style: TextStyle(
-                      color: skin.secondaryText.withValues(alpha: 0.86),
+                      color: skin.secondaryText,
                       fontSize: 10.5,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 8),
-            // 极简分页细胶囊点
+            const SizedBox(height: 10),
+            // 极简分页细点
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(_apps.length, (i) {
                 final active = i == focusIdx;
                 return AnimatedContainer(
-                  duration: const Duration(milliseconds: 260),
-                  curve: Curves.easeOutBack,
-                  margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                  width: active ? 16 : 4,
-                  height: 4,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: active ? 14 : 4,
+                  height: 3.5,
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(3),
+                    borderRadius: BorderRadius.circular(2),
                     color: active
-                        ? focusedApp.colorTop
-                        : skin.secondaryText.withValues(alpha: 0.28),
+                        ? skin.accent
+                        : skin.secondaryText.withValues(alpha: 0.25),
                   ),
                 );
               }),
             ),
-            const SizedBox(height: 11),
-            // 极简通透「正在播放」悬浮磨砂胶囊条（去掉冗余边框与圆环）
+            const SizedBox(height: 12),
+            // 极简悬浮播放条
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 11),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                  child: Container(
-                    height: 50,
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: skin.statusBarBg.withValues(alpha: isLight ? 0.78 : 0.72),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: skin.highlightText.withValues(alpha: isLight ? 0.5 : 0.10),
-                        width: 0.7,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: skin.screenBezel.withValues(alpha: 0.28),
-                          blurRadius: 16,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      children: [
-                        _AlbumArtBox(
-                          album: album,
-                          size: 36,
-                          cacheManager: controller.artworkCache,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                controller.playingTrackTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: skin.primaryText,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 3.5),
-                              Text(
-                                album.artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: skin.secondaryText,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        _MiniEqualizerBars(
-                          isPlaying: controller.isPlaying,
-                          color: skin.accent,
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                    ),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                decoration: BoxDecoration(
+                  color: skin.statusBarBg.withValues(alpha: isLight ? 0.92 : 0.88),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: skin.divider.withValues(alpha: 0.85),
+                    width: 0.8,
                   ),
+                ),
+                child: Row(
+                  children: [
+                    _AlbumArtBox(
+                      album: album,
+                      size: 34,
+                      cacheManager: controller.artworkCache,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            controller.playingTrackTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: skin.primaryText,
+                              fontSize: 11.8,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2.5),
+                          Text(
+                            album.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: skin.secondaryText,
+                              fontSize: 9.8,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _MiniEqualizerBars(
+                      isPlaying: controller.isPlaying,
+                      color: skin.accent,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                 ),
               ),
             ),
@@ -1012,119 +879,78 @@ class _HomeAppMeta {
   final String title;
   final String subtitle;
   final HomeAppIconKind kind;
-  final Color colorTop;
-  final Color colorBottom;
 
   const _HomeAppMeta({
     required this.title,
     required this.subtitle,
     required this.kind,
-    required this.colorTop,
-    required this.colorBottom,
   });
 }
 
 class _HomeAppTile extends StatelessWidget {
   final _HomeAppMeta meta;
+  final SkinModel skin;
   final bool isFocused;
-  final int focusTrigger;
+  final bool isPlaying;
 
   const _HomeAppTile({
     required this.meta,
+    required this.skin,
     required this.isFocused,
-    required this.focusTrigger,
+    required this.isPlaying,
   });
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(24);
-    return Container(
-      width: 104,
-      height: 104,
+    final isLight = skin.screenBg.computeLuminance() > 0.5;
+    final tileBg = isFocused
+        ? (isLight
+            ? Colors.white
+            : (Color.lerp(skin.statusBarBg, skin.primaryText, 0.06) ??
+                skin.statusBarBg))
+        : skin.statusBarBg.withValues(alpha: isLight ? 0.72 : 0.58);
+    final borderColor = isFocused
+        ? skin.primaryText.withValues(alpha: isLight ? 0.16 : 0.22)
+        : skin.divider.withValues(alpha: 0.75);
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      width: 98,
+      height: 98,
       decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isFocused ? 0.56 : 0.34),
-            blurRadius: isFocused ? 28 : 12,
-            offset: Offset(0, isFocused ? 14 : 6),
-          ),
-          BoxShadow(
-            color: meta.colorTop.withValues(alpha: isFocused ? 0.30 : 0.0),
-            blurRadius: 24,
-            spreadRadius: isFocused ? -2 : 0,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ClipRRect(
-            borderRadius: radius,
-            child: HomeAppIconArtwork(
-              kind: meta.kind,
-              size: 104,
-            ),
-          ),
-          // 极克制的 1px CNC 金属倒角边缘内高光（无廉价白盖子）
-          IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: radius,
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: isFocused ? 0.24 : 0.10),
-                  width: 0.9,
+        color: tileBg,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: borderColor,
+          width: isFocused ? 1.1 : 0.8,
+        ),
+        boxShadow: isFocused
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isLight ? 0.09 : 0.36),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
                 ),
-              ),
-            ),
-          ),
-          // 每次切换聚焦时一道极其细腻的斜向光泽掠过
-          if (isFocused)
-            _SpecularSheen(
-              trigger: focusTrigger,
-              borderRadius: radius,
-              intensity: 0.26,
-              duration: const Duration(milliseconds: 620),
-            ),
-        ],
+              ]
+            : const [],
+      ),
+      child: Center(
+        child: HomeAppIconArtwork(
+          kind: meta.kind,
+          size: 72,
+          skin: skin,
+          isFocused: isFocused,
+          isPlaying: isPlaying,
+        ),
       ),
     );
-  }
-}
-
-class _RetroStripeBgPainter extends CustomPainter {
-  final Color baseColor;
-  final Color stripeColor;
-
-  const _RetroStripeBgPainter({
-    required this.baseColor,
-    required this.stripeColor,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, size.height),
-      Paint()..color = baseColor,
-    );
-    final paint = Paint()
-      ..color = stripeColor
-      ..strokeWidth = 0.6;
-    for (double x = 0; x < size.width; x += 8) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _RetroStripeBgPainter oldDelegate) {
-    return oldDelegate.baseColor != baseColor || oldDelegate.stripeColor != stripeColor;
   }
 }
 
 /// 极简灵动二三级分屏菜单：
-/// 左列（纯净大留白文字 + 错峰级联入场 + 弹性流光高亮带 + 触界橡皮筋回弹）
-/// 右列（无边框光学预览舞台：真实旋转黑胶唱片机 / 3D 迷你机身皮肤海报 / 通透光环预览）
+/// 左列（纯净大留白文字 + 错峰级联入场 + 克制圆角高亮块 + 触界橡皮筋回弹）
+/// 右列（极简无边框预览舞台：旋转黑胶唱片 / 迷你机身皮肤预览 / 轻盈图标预览）
 class _SplitMenuView extends StatefulWidget {
   final SkinModel skin;
   final PodController controller;
@@ -1278,8 +1104,7 @@ class _SplitMenuViewState extends State<_SplitMenuView>
         items.isEmpty ? 0 : controller.selectedIndex.clamp(0, items.length - 1);
     final highlightTop =
         _listTopPadding + selectedIdx * _itemHeight - _scrollOffset;
-    final isLight = skin.screenBg.computeLuminance() > 0.5;
-    final pillRadius = BorderRadius.circular(10);
+    final pillRadius = BorderRadius.circular(9);
 
     return Row(
       children: [
@@ -1299,42 +1124,21 @@ class _SplitMenuViewState extends State<_SplitMenuView>
               },
               child: Stack(
                 children: [
-                  // 柔和圆角高亮光带（切换时带丝滑流光掠过）
+                  // 极简扁平圆角高亮条（克制纯色微渐变，无浮夸阴影）
                   if (items.isNotEmpty)
                     AnimatedPositioned(
-                      duration: const Duration(milliseconds: 140),
+                      duration: const Duration(milliseconds: 120),
                       curve: Curves.easeOutCubic,
                       left: 10,
                       right: 10,
-                      top: highlightTop + 2,
-                      height: _itemHeight - 4,
+                      top: highlightTop + 3,
+                      height: _itemHeight - 6,
                       child: IgnorePointer(
                         child: Container(
                           key: const ValueKey('split-menu-highlight-bar'),
                           decoration: BoxDecoration(
                             borderRadius: pillRadius,
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                skin.highlightBg,
-                                skin.highlightBgBottom,
-                              ],
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: skin.highlightBg
-                                    .withValues(alpha: isLight ? 0.28 : 0.42),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: _SpecularSheen(
-                            trigger: '${controller.currentPage.name}-$selectedIdx',
-                            borderRadius: pillRadius,
-                            intensity: 0.26,
-                            duration: const Duration(milliseconds: 460),
+                            color: skin.highlightBg,
                           ),
                         ),
                       ),
@@ -1562,16 +1366,16 @@ class _RightPreviewPane extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 柔和弥散底光（切换焦点时丝滑变色）
+        // 极淡柔和底光
         AnimatedContainer(
-          duration: const Duration(milliseconds: 380),
+          duration: const Duration(milliseconds: 300),
           curve: Curves.easeOutCubic,
           decoration: BoxDecoration(
             gradient: RadialGradient(
-              center: const Alignment(0.0, -0.08),
-              radius: 0.90,
+              center: const Alignment(0.0, -0.06),
+              radius: 0.88,
               colors: [
-                glowColor.withValues(alpha: isLight ? 0.16 : 0.24),
+                glowColor.withValues(alpha: isLight ? 0.06 : 0.09),
                 skin.screenBg.withValues(alpha: 0.0),
               ],
             ),
@@ -1873,27 +1677,17 @@ class _ContextPreviewGlyph extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 72,
-            height: 72,
+            width: 68,
+            height: 68,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  skin.accent.withValues(alpha: isLight ? 0.16 : 0.24),
-                  skin.highlightBg.withValues(alpha: isLight ? 0.08 : 0.12),
-                ],
+              color: skin.statusBarBg,
+              border: Border.all(
+                color: skin.divider.withValues(alpha: isLight ? 0.9 : 0.8),
+                width: 0.9,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: skin.accent.withValues(alpha: 0.16),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
-                ),
-              ],
             ),
-            child: Icon(icon, size: 34, color: skin.accent),
+            child: Icon(icon, size: 30, color: skin.primaryText),
           ),
           const SizedBox(height: 14),
           Text(

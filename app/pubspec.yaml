@@ -72,7 +72,6 @@ flutter:
   assets:
     - assets/skins/obsidian_black/skin.json
     - assets/skins/classic_white/skin.json
-    - assets/icons/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
