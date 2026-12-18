@@ -95,8 +95,12 @@ class _UltraPodLiteAppState extends State<UltraPodLiteApp> {
         animation: Listenable.merge([_skinController, _podController]),
         builder: (context, _) {
           final skin = _skinController.current;
+          final isFullCover =
+              _podController.currentPage == PodPageType.nowPlaying &&
+              _podController.isFullScreenDynamicCover;
           final hideWheel = _skinController.hardwareFullScreenMode ||
-              skin.hardwareModeHideWheel;
+              skin.hardwareModeHideWheel ||
+              isFullCover;
           final isLightChassis = skin.chassis.computeLuminance() > 0.5;
           final isLightScreen = skin.screenBg.computeLuminance() > 0.5;
 

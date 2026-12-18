@@ -148,6 +148,7 @@ class PodController extends ChangeNotifier {
   NowPlayingOverlayMode _nowPlayingOverlay = NowPlayingOverlayMode.none;
   int _nowPlayingControlIndex = 0;
   bool _nowPlayingSpeedScrubLocked = false;
+  bool _isFullScreenDynamicCover = false;
 
   SleepTimerPreset _sleepPreset = SleepTimerPreset.off;
   Timer? _sleepTimer;
@@ -1055,6 +1056,28 @@ class PodController extends ChangeNotifier {
       _nowPlayingOverlay == NowPlayingOverlayMode.controls;
   int get nowPlayingControlIndex => _nowPlayingControlIndex;
   bool get isNowPlayingSpeedScrubLocked => _nowPlayingSpeedScrubLocked;
+  bool get isFullScreenDynamicCover => _isFullScreenDynamicCover;
+
+  /// 切换正在播放页「全屏动态封面」模式（收起下半屏虚拟转盘，铺满全屏动态封面 + 液态玻璃播放胶囊）
+  void toggleFullScreenDynamicCover() {
+    _isFullScreenDynamicCover = !_isFullScreenDynamicCover;
+    if (_isFullScreenDynamicCover) {
+      _nowPlayingOverlay = NowPlayingOverlayMode.none;
+      _nowPlayingSpeedScrubLocked = false;
+    }
+    notifyListeners();
+  }
+
+  /// 显式设置「全屏动态封面」模式开关
+  void setFullScreenDynamicCover(bool enabled) {
+    if (_isFullScreenDynamicCover == enabled) return;
+    _isFullScreenDynamicCover = enabled;
+    if (enabled) {
+      _nowPlayingOverlay = NowPlayingOverlayMode.none;
+      _nowPlayingSpeedScrubLocked = false;
+    }
+    notifyListeners();
+  }
   SleepTimerPreset get sleepPreset => _sleepPreset;
   Duration? get sleepTimerRemaining => playbackState.sleepTimerRemaining;
   bool get stopAfterCurrentTrack => playbackState.stopAfterCurrentTrack;
@@ -2514,6 +2537,12 @@ class PodController extends ChangeNotifier {
         },
       ),
       PodMenuItem(
+        title: '全屏动态封面',
+        trailing: _isFullScreenDynamicCover ? '开' : '关',
+        hasChevron: false,
+        onSelect: toggleFullScreenDynamicCover,
+      ),
+      PodMenuItem(
         title: '返回封面视图',
         hasChevron: false,
         onSelect: () {
@@ -2840,6 +2869,7 @@ class PodController extends ChangeNotifier {
       case PodInputAction.longPressMenu:
         _wheelInputSession = null;
         _albumFlowFlipped = false;
+        _isFullScreenDynamicCover = false;
         _lastTransitionIsPush = false;
         _stack
           ..clear()
@@ -3027,6 +3057,11 @@ class PodController extends ChangeNotifier {
       } else {
         _nowPlayingOverlay = NowPlayingOverlayMode.none;
       }
+      notifyListeners();
+      return;
+    }
+    if (currentPage == PodPageType.nowPlaying && _isFullScreenDynamicCover) {
+      _isFullScreenDynamicCover = false;
       notifyListeners();
       return;
     }

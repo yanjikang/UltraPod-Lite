@@ -8,6 +8,7 @@ import '../core/input/pod_input_bus.dart';
 import '../core/navigation/pod_state.dart';
 import '../core/skin/skin_model.dart';
 import 'home_app_icons.dart';
+import 'liquid_glass_player.dart';
 
 /// UltraPod 风格上半屏视图：Edge-to-Edge 贴边屏幕、全幅封面播放页与分屏菜单
 class PodScreen extends StatelessWidget {
@@ -188,37 +189,76 @@ class PodScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: skin.screenBezel.withValues(alpha: 0.58),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: skin.highlightText.withValues(alpha: 0.14),
-                        width: 0.6,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // 一键切换全屏动态封面按钮
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          key: const ValueKey('toggle-fullscreen-cover-btn'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: controller.toggleFullScreenDynamicCover,
+                          child: Container(
+                            padding: const EdgeInsets.all(5),
+                            decoration: BoxDecoration(
+                              color: skin.screenBezel.withValues(alpha: 0.58),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: skin.highlightText.withValues(
+                                  alpha: controller.isFullScreenDynamicCover
+                                      ? 0.45
+                                      : 0.16,
+                                ),
+                                width: 0.7,
+                              ),
+                            ),
+                            child: Icon(
+                              controller.isFullScreenDynamicCover
+                                  ? Icons.fullscreen_exit_rounded
+                                  : Icons.fullscreen_rounded,
+                              size: 14,
+                              color: skin.highlightText,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (controller.playingTrack?.isFavorite == true) ...[
-                          Icon(Icons.favorite, size: 11, color: skin.accent),
-                          const SizedBox(width: 4),
-                        ],
-                        Icon(
-                          _repeatIcon(controller.repeatMode),
-                          size: 12,
-                          color: skin.highlightText,
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: skin.screenBezel.withValues(alpha: 0.58),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: skin.highlightText.withValues(alpha: 0.14),
+                            width: 0.6,
+                          ),
                         ),
-                        const SizedBox(width: 4),
-                        _MiniBatteryGlyph(
-                          primaryColor: skin.highlightText,
-                          secondaryColor: skin.highlightText.withValues(alpha: 0.78),
-                          accentColor: skin.accent,
-                          charging: true,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (controller.playingTrack?.isFavorite == true) ...[
+                              Icon(Icons.favorite, size: 11, color: skin.accent),
+                              const SizedBox(width: 4),
+                            ],
+                            Icon(
+                              _repeatIcon(controller.repeatMode),
+                              size: 12,
+                              color: skin.highlightText,
+                            ),
+                            const SizedBox(width: 4),
+                            _MiniBatteryGlyph(
+                              primaryColor: skin.highlightText,
+                              secondaryColor:
+                                  skin.highlightText.withValues(alpha: 0.78),
+                              accentColor: skin.accent,
+                              charging: true,
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -555,90 +595,6 @@ class _MorphPlayPauseIconState extends State<_MorphPlayPauseIcon>
   }
 }
 
-/// 3 柱 60fps 呼吸律动小 EQ（仅播放时 repeat，暂停时立刻停止并收拢为低位静止态）
-class _MiniEqualizerBars extends StatefulWidget {
-  final bool isPlaying;
-  final Color color;
-
-  const _MiniEqualizerBars({
-    required this.isPlaying,
-    required this.color,
-  });
-
-  @override
-  State<_MiniEqualizerBars> createState() => _MiniEqualizerBarsState();
-}
-
-class _MiniEqualizerBarsState extends State<_MiniEqualizerBars>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    );
-    if (widget.isPlaying) {
-      _ctrl.repeat();
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _MiniEqualizerBars oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.isPlaying && !_ctrl.isAnimating) {
-      _ctrl.repeat();
-    } else if (!widget.isPlaying && _ctrl.isAnimating) {
-      _ctrl.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (context, _) {
-        final t = _ctrl.value * 2 * math.pi;
-        final heights = widget.isPlaying
-            ? <double>[
-                4.5 + 7.5 * (0.5 + 0.5 * math.sin(t)),
-                4.5 + 7.5 * (0.5 + 0.5 * math.sin(t * 1.45 + 2.1)),
-                4.5 + 7.5 * (0.5 + 0.5 * math.sin(t * 1.15 + 4.2)),
-              ]
-            : const <double>[4.0, 6.5, 4.0];
-
-        return SizedBox(
-          width: 14,
-          height: 13,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final h in heights)
-                Container(
-                  width: 3,
-                  height: h,
-                  decoration: BoxDecoration(
-                    color: widget.color,
-                    borderRadius: BorderRadius.circular(1.5),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
 /// UltraPod 极简现代主页：纯净哑光留白 + 等粗几何线条圆角图标队列 + 极简悬浮播放条
 class _HomeCarouselView extends StatelessWidget {
   final SkinModel skin;
@@ -819,77 +775,28 @@ class _HomeCarouselView extends StatelessWidget {
               }),
             ),
             const SizedBox(height: 12),
-            // 极简悬浮播放条（点封面进入所属专辑页，点文字/空白区域进入正在播放页）
+            // Liquid Glass 液态玻璃胶囊播放器（左封面进专辑、中主体进播放页、右流体声波球播停）
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: controller.openNowPlaying,
-                  child: Container(
-                    height: 48,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: skin.statusBarBg
-                          .withValues(alpha: isLight ? 0.92 : 0.88),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: skin.divider.withValues(alpha: 0.85),
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: controller.openCurrentAlbum,
-                          child: _AlbumArtBox(
-                            album: album,
-                            size: 34,
-                            cacheManager: controller.artworkCache,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                controller.playingTrackTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: skin.primaryText,
-                                  fontSize: 11.8,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 2.5),
-                              Text(
-                                album.artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: skin.secondaryText,
-                                  fontSize: 9.8,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        _MiniEqualizerBars(
-                          isPlaying: controller.isPlaying,
-                          color: skin.accent,
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                    ),
-                  ),
-                ),
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: LiquidGlassMiniPlayer(
+                skin: skin,
+                album: controller.playingTrack != null ? album : null,
+                title: controller.playingTrack != null
+                    ? controller.playingTrackTitle
+                    : '无曲目',
+                subtitle: controller.playingTrack != null
+                    ? album.artist
+                    : '开始播放',
+                progress: controller.progress,
+                position: controller.position,
+                duration: controller.duration,
+                isPlaying: controller.isPlaying,
+                cacheManager: controller.artworkCache,
+                height: 68,
+                onTapArtwork: controller.openCurrentAlbum,
+                onTapBody: controller.openNowPlaying,
+                onTapOrb: () =>
+                    controller.inputBus.emit(PodInputAction.playPause),
               ),
             ),
           ],
@@ -2801,26 +2708,30 @@ class _NowPlayingViewState extends State<_NowPlayingView>
     final totalSec = math.max(1, controller.duration.inSeconds);
     final currentSec = controller.position.inSeconds.clamp(0, totalSec);
 
+    final isFullCover = controller.isFullScreenDynamicCover;
+
     return ColoredBox(
       color: skin.screenBezel,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // 全幅背景封面（Apple Music 风格播放/暂停呼吸缩放 + 圆角收放）
+          // 全幅动态封面（实图 Ken Burns 呼吸微推拉 / 动图原生循环 / 无图 4 球液态极光流动）
           AnimatedScale(
             key: const ValueKey('now-playing-artwork-scale'),
-            scale: controller.isPlaying ? 1.0 : 0.94,
-            duration: const Duration(milliseconds: 280),
+            scale: isFullCover
+                ? 1.0
+                : (controller.isPlaying ? 1.0 : 0.94),
+            duration: const Duration(milliseconds: 300),
             curve: Curves.easeOutCubic,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 280),
+              duration: const Duration(milliseconds: 300),
               curve: Curves.easeOutCubic,
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(
-                  controller.isPlaying ? 0.0 : 14.0,
+                  (isFullCover || controller.isPlaying) ? 0.0 : 14.0,
                 ),
-                boxShadow: controller.isPlaying
+                boxShadow: (isFullCover || controller.isPlaying)
                     ? const []
                     : [
                         BoxShadow(
@@ -2830,17 +2741,14 @@ class _NowPlayingViewState extends State<_NowPlayingView>
                         ),
                       ],
               ),
-              child: AnimatedBuilder(
-                animation: _animController,
-                builder: (context, _) => _FullBleedArtwork(
-                  album: album,
-                  spinAngle: _animController.value * 2 * math.pi,
-                  cacheManager: controller.artworkCache,
-                ),
+              child: DynamicMotionArtwork(
+                album: album,
+                isPlaying: controller.isPlaying,
+                cacheManager: controller.artworkCache,
               ),
             ),
           ),
-          // 底部高斯暗角过渡遮罩（贴合 UltraPod 视觉）
+          // 底部暗角过渡遮罩
           Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -2848,10 +2756,10 @@ class _NowPlayingViewState extends State<_NowPlayingView>
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    skin.screenBezel.withValues(alpha: 0.18),
+                    skin.screenBezel.withValues(alpha: isFullCover ? 0.28 : 0.18),
                     skin.screenBezel.withValues(alpha: 0.0),
-                    skin.screenBezel.withValues(alpha: 0.58),
-                    skin.screenBezel.withValues(alpha: 0.90),
+                    skin.screenBezel.withValues(alpha: isFullCover ? 0.34 : 0.58),
+                    skin.screenBezel.withValues(alpha: isFullCover ? 0.72 : 0.90),
                   ],
                   stops: const [0.0, 0.35, 0.72, 1.0],
                 ),
@@ -2861,11 +2769,40 @@ class _NowPlayingViewState extends State<_NowPlayingView>
           // LRC 同步歌词浮层（按第 1 次中心键切换）
           if (controller.showLyrics)
             _LyricsOverlay(skin: skin, controller: controller),
-          // 快捷播放控制面板 HUD（按第 2 次中心键切换：模式/0.1x-2.0x倍速/睡眠定时/收藏/队列）
+          // 快捷播放控制面板 HUD（按第 2 次中心键切换）
           if (controller.showNowPlayingControls)
             _NowPlayingControlHud(skin: skin, controller: controller),
-          // 左下角曲目信息 + 底部贯穿弹性波形进度条 + Scrubber 目标时间气泡
-          Positioned(
+          // 全屏动态封面模式：底部悬浮超大号 Liquid Glass 液态玻璃胶囊播放器
+          if (isFullCover)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: math.max(22.0, MediaQuery.paddingOf(context).bottom + 14.0),
+              child: LiquidGlassMiniPlayer(
+                key: const ValueKey('fullscreen-liquid-glass-player'),
+                skin: skin,
+                album: controller.playingTrack != null ? album : null,
+                title: controller.playingTrack != null
+                    ? controller.playingTrackTitle
+                    : '无曲目',
+                subtitle: controller.playingTrack != null
+                    ? '${album.artist} — ${album.title}'
+                    : '开始播放',
+                progress: controller.progress,
+                position: controller.position,
+                duration: controller.duration,
+                isPlaying: controller.isPlaying,
+                cacheManager: controller.artworkCache,
+                height: 82,
+                onTapArtwork: controller.openCurrentAlbum,
+                onTapBody: controller.toggleFullScreenDynamicCover,
+                onTapOrb: () =>
+                    controller.inputBus.emit(PodInputAction.playPause),
+              ),
+            )
+          else
+            // 标准双屏模式：左下角曲目信息 + 底部贯穿弹性波形进度条 + Scrubber 目标时间气泡
+            Positioned(
             left: 16,
             right: 16,
             bottom: 12,
@@ -3258,65 +3195,6 @@ class _NowPlayingControlHud extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _FullBleedArtwork extends StatelessWidget {
-  final AlbumModel album;
-  final double spinAngle;
-  final ArtworkCacheManager? cacheManager;
-
-  const _FullBleedArtwork({
-    required this.album,
-    required this.spinAngle,
-    this.cacheManager,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return _CachedArtworkImage(
-      album: album,
-      cacheManager: cacheManager ?? ArtworkCacheManager.instance,
-      fit: BoxFit.cover,
-      fallbackBuilder: _buildFallback,
-    );
-  }
-
-  Widget _buildFallback() {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [album.coverPrimary, album.coverSecondary],
-        ),
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Positioned(
-            top: -30,
-            right: -30,
-            child: Container(
-              width: 190,
-              height: 190,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.12),
-              ),
-            ),
-          ),
-          Transform.rotate(
-            angle: spinAngle,
-            child: Icon(
-              Icons.album,
-              size: 132,
-              color: Colors.white.withValues(alpha: 0.24),
-            ),
-          ),
-        ],
       ),
     );
   }
