@@ -6,10 +6,11 @@ import '../core/artwork/artwork_cache_manager.dart';
 import '../core/models/audio_models.dart';
 import '../core/skin/skin_model.dart';
 
-/// Liquid Glass 液态玻璃胶囊播放器（1:1 复刻厚玻璃曲面折射、彩虹色散边缘、渐变进度条与 Siri 流体声波球）
-/// - 点击左侧封面：触发 [onTapArtwork]（进入所属专辑页）
-/// - 点击中间文字/玻璃主体：触发 [onTapBody]（进入正在播放或切换全屏）
-/// - 点击右侧声波球：触发 [onTapOrb]（直接播放/暂停）
+/// UltraPod-Lite 原创「声学光学舱（Acoustic Glass Capsule）」播放器：
+/// - 克制工业圆角（Squircle 22px）+ 烟熏/冰瓷磨砂玻璃（无彩虹色散泡泡）
+/// - 左：播放时右侧微露旋转黑胶边缘的圆角封面（点按进专辑页）
+/// - 中：左对齐利落排印 + 跟随 SkinModel accent 的刻度细线进度条（点按进播放页/退出全屏）
+/// - 右：原创 `AcousticPulseDial`（外圈实时进度环 + 内核极简律动/播放符号，点按播停）
 class LiquidGlassMiniPlayer extends StatelessWidget {
   final SkinModel skin;
   final AlbumModel? album;
@@ -36,7 +37,7 @@ class LiquidGlassMiniPlayer extends StatelessWidget {
     required this.duration,
     required this.isPlaying,
     this.cacheManager,
-    this.height = 74,
+    this.height = 72,
     this.onTapArtwork,
     this.onTapBody,
     this.onTapOrb,
@@ -52,21 +53,25 @@ class LiquidGlassMiniPlayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isLight = skin.screenBg.computeLuminance() > 0.5;
-    final radius = BorderRadius.circular(height / 2);
-    final artSize = height - 18;
-    final orbSize = height - 18;
+    final cornerRadius = height >= 78 ? 24.0 : 20.0;
+    final radius = BorderRadius.circular(cornerRadius);
+    final artSize = height - 20;
+    final dialSize = height - 22;
     final clampedProg = progress.clamp(0.0, 1.0);
 
-    final fgPrimary = isLight ? const Color(0xFF101318) : const Color(0xFFF7F9FC);
+    final fgPrimary = isLight ? skin.primaryText : const Color(0xFFF6F7FA);
     final fgSecondary = isLight
-        ? const Color(0xFF3E4552).withValues(alpha: 0.85)
-        : const Color(0xFFD5DBE6).withValues(alpha: 0.78);
+        ? skin.secondaryText
+        : const Color(0xFFD0D5DF).withValues(alpha: 0.72);
     final glassTop = isLight
-        ? Colors.white.withValues(alpha: 0.52)
-        : Colors.white.withValues(alpha: 0.16);
+        ? Colors.white.withValues(alpha: 0.76)
+        : skin.statusBarBg.withValues(alpha: 0.62);
     final glassBottom = isLight
-        ? const Color(0xFFE6ECF5).withValues(alpha: 0.36)
-        : const Color(0xFF131720).withValues(alpha: 0.44);
+        ? skin.statusBarBg.withValues(alpha: 0.62)
+        : skin.screenBezel.withValues(alpha: 0.68);
+    final borderColor = isLight
+        ? skin.primaryText.withValues(alpha: 0.10)
+        : Colors.white.withValues(alpha: 0.16);
 
     return MouseRegion(
       cursor: onTapBody != null ? SystemMouseCursors.click : MouseCursor.defer,
@@ -79,8 +84,8 @@ class LiquidGlassMiniPlayer extends StatelessWidget {
             borderRadius: radius,
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: isLight ? 0.14 : 0.46),
-                blurRadius: 24,
+                color: Colors.black.withValues(alpha: isLight ? 0.10 : 0.42),
+                blurRadius: 22,
                 offset: const Offset(0, 10),
               ),
             ],
@@ -88,196 +93,136 @@ class LiquidGlassMiniPlayer extends StatelessWidget {
           child: ClipRRect(
             borderRadius: radius,
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-              child: CustomPaint(
-                foregroundPainter: _LiquidGlassRimPainter(
-                  radius: height / 2,
-                  isLight: isLight,
+              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11),
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [glassTop, glassBottom],
+                  ),
+                  border: Border.all(color: borderColor, width: 0.9),
                 ),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [glassTop, glassBottom],
+                child: Row(
+                  children: [
+                    // 左侧：带复古黑胶微露签名的动态小封面（点按进专辑页）
+                    MouseRegion(
+                      cursor: onTapArtwork != null
+                          ? SystemMouseCursors.click
+                          : MouseCursor.defer,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onTapArtwork,
+                        child: _MiniVinylSleeve(
+                          album: album,
+                          size: artSize,
+                          isPlaying: isPlaying,
+                          accent: skin.accent,
+                          cacheManager:
+                              cacheManager ?? ArtworkCacheManager.instance,
+                        ),
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      // 左侧：圆角方形动态封面缩略图（点按进专辑页）
-                      MouseRegion(
-                        cursor: onTapArtwork != null
-                            ? SystemMouseCursors.click
-                            : MouseCursor.defer,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: onTapArtwork,
-                          child: AnimatedScale(
-                            scale: isPlaying ? 1.03 : 0.98,
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeOutCubic,
-                            child: Container(
-                              width: artSize,
-                              height: artSize,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(14),
-                                color: const Color(0xFF0E1015),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.32),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: album != null
-                                  ? _GlassThumbnailArtwork(
-                                      album: album!,
-                                      size: artSize,
-                                      cacheManager: cacheManager ??
-                                          ArtworkCacheManager.instance,
-                                    )
-                                  : const _EmptyNoteBadge(),
+                    const SizedBox(width: 12),
+                    // 中间：左对齐现代工业排印 + 皮肤强调色刻度进度条
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title.isEmpty ? '无曲目' : title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: fgPrimary,
+                              fontSize: height >= 78 ? 13.5 : 12.2,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.1,
+                              height: 1.15,
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      // 中间：居中歌名 / 副标题 / 青碧渐变细线进度条 / 左右等宽时间
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              title.isEmpty ? '无曲目' : title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: fgPrimary,
-                                fontSize: height >= 70 ? 13.5 : 12,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.1,
-                                height: 1.12,
-                              ),
+                          const SizedBox(height: 1.5),
+                          Text(
+                            subtitle.isEmpty
+                                ? (isPlaying ? '正在播放' : '点击右侧拨盘播放')
+                                : subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: fgSecondary,
+                              fontSize: height >= 78 ? 10.2 : 9.5,
+                              fontWeight: FontWeight.w500,
+                              height: 1.15,
                             ),
-                            const SizedBox(height: 1.5),
-                            Text(
-                              subtitle.isEmpty
-                                  ? (isPlaying ? '正在播放' : '开始播放')
-                                  : subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: fgSecondary,
-                                fontSize: height >= 70 ? 10.5 : 9.6,
-                                fontWeight: FontWeight.w500,
-                                height: 1.12,
-                              ),
-                            ),
-                            SizedBox(height: height >= 70 ? 6.5 : 4.5),
-                            // 细线青碧渐变圆头进度条
-                            SizedBox(
-                              height: 4,
-                              width: double.infinity,
-                              child: LayoutBuilder(
-                                builder: (context, constraints) {
-                                  final trackW = constraints.maxWidth;
-                                  final fillW = math.max(
-                                    clampedProg > 0 ? 5.0 : 4.0,
-                                    trackW * clampedProg,
-                                  );
-                                  return Stack(
-                                    alignment: Alignment.centerLeft,
-                                    children: [
-                                      Container(
-                                        height: 3.2,
-                                        width: double.infinity,
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(2),
-                                          color: fgPrimary.withValues(
-                                            alpha: isLight ? 0.16 : 0.22,
-                                          ),
-                                        ),
-                                      ),
-                                      Container(
-                                        height: 3.2,
-                                        width: fillW.clamp(4.0, trackW),
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(2),
-                                          gradient: const LinearGradient(
-                                            colors: [
-                                              Color(0xFF1CE8B5),
-                                              Color(0xFF39D8FF),
-                                            ],
-                                          ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: const Color(0xFF1CE8B5)
-                                                  .withValues(alpha: 0.45),
-                                              blurRadius: 6,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: 2.5),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  _fmtShort(position),
-                                  style: TextStyle(
-                                    color: fgSecondary,
-                                    fontSize: 8.8,
-                                    fontWeight: FontWeight.w600,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                                Text(
-                                  _fmtShort(duration),
-                                  style: TextStyle(
-                                    color: fgSecondary,
-                                    fontSize: 8.8,
-                                    fontWeight: FontWeight.w600,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      // 右侧：深空 Siri 发光流体声波圆球（点按播放/暂停）
-                      MouseRegion(
-                        cursor: onTapOrb != null
-                            ? SystemMouseCursors.click
-                            : MouseCursor.defer,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: onTapOrb,
-                          child: FluidWaveOrb(
-                            size: orbSize,
-                            isPlaying: isPlaying,
-                            accentColor: skin.accent,
                           ),
+                          const SizedBox(height: 7),
+                          // 细线刻度进度轨 + 定位圆点光标
+                          SizedBox(
+                            height: 6,
+                            width: double.infinity,
+                            child: CustomPaint(
+                              painter: _AcousticTrackPainter(
+                                progress: clampedProg,
+                                activeColor: skin.accent,
+                                inactiveColor: fgPrimary.withValues(
+                                  alpha: isLight ? 0.16 : 0.22,
+                                ),
+                                thumbColor: fgPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 2.5),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                _fmtShort(position),
+                                style: TextStyle(
+                                  color: fgSecondary,
+                                  fontSize: 8.6,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                _fmtShort(duration),
+                                style: TextStyle(
+                                  color: fgSecondary,
+                                  fontSize: 8.6,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    // 右侧：UltraPod 原创声学进度拨盘（外环实时进度弧 + 内核极简律动/播放符）
+                    MouseRegion(
+                      cursor: onTapOrb != null
+                          ? SystemMouseCursors.click
+                          : MouseCursor.defer,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onTapOrb,
+                        child: AcousticPulseDial(
+                          size: dialSize,
+                          progress: clampedProg,
+                          isPlaying: isPlaying,
+                          skin: skin,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -288,135 +233,184 @@ class LiquidGlassMiniPlayer extends StatelessWidget {
   }
 }
 
-/// 液态玻璃边缘折射与双端微妙彩虹色散画笔（还原参考图两侧厚玻璃高光弯折感）
-class _LiquidGlassRimPainter extends CustomPainter {
-  final double radius;
-  final bool isLight;
+/// 兼容旧引用别名
+typedef FluidWaveOrb = AcousticPulseDial;
 
-  const _LiquidGlassRimPainter({
-    required this.radius,
-    required this.isLight,
+/// UltraPod-Lite 原创左侧封面组件：播放时从封面右侧微露一弯精致黑胶边缘
+class _MiniVinylSleeve extends StatelessWidget {
+  final AlbumModel? album;
+  final double size;
+  final bool isPlaying;
+  final Color accent;
+  final ArtworkCacheManager cacheManager;
+
+  const _MiniVinylSleeve({
+    required this.album,
+    required this.size,
+    required this.isPlaying,
+    required this.accent,
+    required this.cacheManager,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final extraW = size * 0.14;
+    return SizedBox(
+      width: size + extraW,
+      height: size,
+      child: Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          // 播放时优雅微露的黑胶边缘
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+            left: isPlaying ? extraW : 2,
+            child: Container(
+              width: size * 0.92,
+              height: size * 0.92,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFF14151A),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  width: 0.7,
+                ),
+              ),
+              child: Center(
+                child: Container(
+                  width: size * 0.24,
+                  height: size * 0.24,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: accent.withValues(alpha: 0.85),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // 前景正方形封套
+          Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: const Color(0xFF12141A),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.18),
+                width: 0.7,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: album != null
+                ? _GlassThumbnailArtwork(
+                    album: album!,
+                    size: size,
+                    cacheManager: cacheManager,
+                  )
+                : _EmptyNoteBadge(accent: accent),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 纤细声学刻度进度条（带微刻度底线、强调色填充条与清晰定位圆点）
+class _AcousticTrackPainter extends CustomPainter {
+  final double progress;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color thumbColor;
+
+  const _AcousticTrackPainter({
+    required this.progress,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.thumbColor,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+    final cy = size.height / 2;
+    final trackW = size.width;
+    const strokeH = 2.4;
 
-    // 左右圆弧内侧的厚玻璃透镜亮边 + 微妙色散感
-    canvas.save();
-    canvas.clipRRect(rrect);
-
-    // 左侧冷蓝→白→琥珀折射光弧
-    final leftArcRect = Rect.fromLTWH(-radius * 0.16, 0, radius * 1.1, size.height);
-    canvas.drawArc(
-      leftArcRect,
-      math.pi * 0.52,
-      math.pi * 0.96,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 6.0
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.5)
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color(0x99FFFFFF),
-            Color(0x886CE5FF),
-            Color(0x66FFC088),
-            Color(0x99FFFFFF),
-          ],
-        ).createShader(leftArcRect),
-    );
-
-    // 右侧白→冷青→浅紫折射光弧
-    final rightArcRect = Rect.fromLTWH(
-      size.width - radius * 0.94,
-      0,
-      radius * 1.1,
-      size.height,
-    );
-    canvas.drawArc(
-      rightArcRect,
-      -math.pi * 0.48,
-      math.pi * 0.96,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 6.0
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.5)
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color(0x99FFFFFF),
-            Color(0x7793C5FD),
-            Color(0x66F5A8D8),
-            Color(0x88FFFFFF),
-          ],
-        ).createShader(rightArcRect),
-    );
-
-    // 顶部极细腻曲面镜面高光带
-    final topGlossRect = Rect.fromLTWH(radius * 0.55, 0.5, size.width - radius * 1.1, 12);
-    canvas.drawRect(
-      topGlossRect,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Colors.white.withValues(alpha: isLight ? 0.52 : 0.28),
-            Colors.white.withValues(alpha: 0.0),
-          ],
-        ).createShader(topGlossRect),
-    );
-
-    canvas.restore();
-
-    // 最外层锐利 1.1px 玻璃切边高光框
+    // 底层静音轨
     canvas.drawRRect(
-      rrect.deflate(0.6),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: isLight ? 0.88 : 0.58),
-            Colors.white.withValues(alpha: isLight ? 0.34 : 0.14),
-            Colors.white.withValues(alpha: isLight ? 0.72 : 0.42),
-          ],
-        ).createShader(rect),
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, cy - strokeH / 2, trackW, strokeH),
+        const Radius.circular(2),
+      ),
+      Paint()..color = inactiveColor,
+    );
+
+    // 极克制的等分刻度点（赋予仪器精密感）
+    final tickPaint = Paint()
+      ..color = inactiveColor.withValues(alpha: (inactiveColor.a * 1.4).clamp(0.0, 0.5))
+      ..strokeWidth = 0.8;
+    for (var i = 1; i < 4; i++) {
+      final tx = trackW * (i / 4);
+      canvas.drawLine(Offset(tx, cy - 2.6), Offset(tx, cy + 2.6), tickPaint);
+    }
+
+    // 进度填充
+    final fillX = (trackW * progress).clamp(0.0, trackW);
+    if (fillX > 0.5) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, cy - strokeH / 2, fillX, strokeH),
+          const Radius.circular(2),
+        ),
+        Paint()..color = activeColor,
+      );
+    }
+
+    // 定位小圆点光标
+    canvas.drawCircle(
+      Offset(fillX.clamp(2.8, trackW - 2.8), cy),
+      2.8,
+      Paint()..color = thumbColor,
     );
   }
 
   @override
-  bool shouldRepaint(covariant _LiquidGlassRimPainter oldDelegate) {
-    return oldDelegate.radius != radius || oldDelegate.isLight != isLight;
+  bool shouldRepaint(covariant _AcousticTrackPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.activeColor != activeColor ||
+        oldDelegate.inactiveColor != inactiveColor ||
+        oldDelegate.thumbColor != thumbColor;
   }
 }
 
-/// 深空圆形发光流体声波球（播放时 60fps 三层青/紫/白光波流动，暂停时收拢为水平发光微弦）
-class FluidWaveOrb extends StatefulWidget {
+/// UltraPod-Lite 原创声学脉冲拨盘（外环实时进度弧 + 极简 3 柱微律动 / 播放三角）
+/// 融合了实体 Click Wheel 几何比例与现代极简音频仪表语义，告别通用发光球
+class AcousticPulseDial extends StatefulWidget {
   final double size;
+  final double progress;
   final bool isPlaying;
-  final Color accentColor;
+  final SkinModel skin;
 
-  const FluidWaveOrb({
+  const AcousticPulseDial({
     super.key,
     required this.size,
+    required this.progress,
     required this.isPlaying,
-    required this.accentColor,
+    required this.skin,
   });
 
   @override
-  State<FluidWaveOrb> createState() => _FluidWaveOrbState();
+  State<AcousticPulseDial> createState() => _AcousticPulseDialState();
 }
 
-class _FluidWaveOrbState extends State<FluidWaveOrb>
+class _AcousticPulseDialState extends State<AcousticPulseDial>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
 
@@ -425,7 +419,7 @@ class _FluidWaveOrbState extends State<FluidWaveOrb>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2400),
+      duration: const Duration(milliseconds: 1100),
     );
     if (widget.isPlaying) {
       _ctrl.repeat();
@@ -433,7 +427,7 @@ class _FluidWaveOrbState extends State<FluidWaveOrb>
   }
 
   @override
-  void didUpdateWidget(covariant FluidWaveOrb oldWidget) {
+  void didUpdateWidget(covariant AcousticPulseDial oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isPlaying && !_ctrl.isAnimating) {
       _ctrl.repeat();
@@ -450,41 +444,43 @@ class _FluidWaveOrbState extends State<FluidWaveOrb>
 
   @override
   Widget build(BuildContext context) {
+    final isLight = widget.skin.screenBg.computeLuminance() > 0.5;
+    final dialBg = isLight
+        ? Colors.white.withValues(alpha: 0.85)
+        : widget.skin.wheelCenter;
+    final fg = isLight ? widget.skin.primaryText : const Color(0xFFF6F7FA);
+
     return Container(
       width: widget.size,
       height: widget.size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: const RadialGradient(
-          center: Alignment(0.0, 0.0),
-          radius: 0.95,
-          colors: [
-            Color(0xFF1A1E3A),
-            Color(0xFF0A0C16),
-            Color(0xFF05060B),
-          ],
-          stops: [0.0, 0.65, 1.0],
-        ),
+        color: dialBg,
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.22),
-          width: 0.85,
+          color: isLight
+              ? widget.skin.divider
+              : Colors.white.withValues(alpha: 0.14),
+          width: 0.9,
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF000000).withValues(alpha: 0.42),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            color: Colors.black.withValues(alpha: isLight ? 0.08 : 0.34),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
-      clipBehavior: Clip.antiAlias,
       child: AnimatedBuilder(
         animation: _ctrl,
         builder: (context, _) {
           return CustomPaint(
-            painter: _FluidWaveOrbPainter(
+            painter: _AcousticPulseDialPainter(
+              progress: widget.progress,
               phase: widget.isPlaying ? _ctrl.value * 2 * math.pi : 0.0,
               isPlaying: widget.isPlaying,
+              accent: widget.skin.accent,
+              foreground: fg,
+              trackColor: fg.withValues(alpha: isLight ? 0.14 : 0.16),
             ),
           );
         },
@@ -493,105 +489,105 @@ class _FluidWaveOrbState extends State<FluidWaveOrb>
   }
 }
 
-class _FluidWaveOrbPainter extends CustomPainter {
+class _AcousticPulseDialPainter extends CustomPainter {
+  final double progress;
   final double phase;
   final bool isPlaying;
+  final Color accent;
+  final Color foreground;
+  final Color trackColor;
 
-  const _FluidWaveOrbPainter({
+  const _AcousticPulseDialPainter({
+    required this.progress,
     required this.phase,
     required this.isPlaying,
+    required this.accent,
+    required this.foreground,
+    required this.trackColor,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cy = size.height / 2;
-    final w = size.width;
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2 - 4.0;
 
-    void drawWave({
-      required Color color,
-      required double amp,
-      required double freq,
-      required double shift,
-      required double strokeW,
-      required double blur,
-    }) {
-      final path = Path();
-      const steps = 40;
-      for (var i = 0; i <= steps; i++) {
-        final t = i / steps;
-        final x = t * w;
-        final envelope = math.sin(t * math.pi);
-        final y = cy +
-            math.sin(t * math.pi * 2 * freq + phase + shift) *
-                amp *
-                envelope;
-        if (i == 0) {
-          path.moveTo(x, y);
-        } else {
-          path.lineTo(x, y);
-        }
-      }
-      final paint = Paint()
+    // 外圈极细底轨环
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeW
-        ..strokeCap = StrokeCap.round
-        ..color = color;
-      if (blur > 0) {
-        paint.maskFilter = MaskFilter.blur(BlurStyle.normal, blur);
-      }
-      canvas.drawPath(path, paint);
+        ..strokeWidth = 1.8
+        ..color = trackColor,
+    );
+
+    // 外圈实时播放进度弧（以 12 点方向起始顺时针展开）
+    if (progress > 0.005) {
+      canvas.drawArc(
+        Rect.fromCircle(center: c, radius: r),
+        -math.pi / 2,
+        2 * math.pi * progress.clamp(0.0, 1.0),
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round
+          ..color = accent,
+      );
     }
 
-    final baseAmp = isPlaying ? size.height * 0.19 : size.height * 0.03;
-
-    // 底层宽晕紫蓝光带
-    drawWave(
-      color: const Color(0xFFB56CFF).withValues(alpha: 0.72),
-      amp: baseAmp * 0.85,
-      freq: 1.35,
-      shift: 1.4,
-      strokeW: 4.4,
-      blur: 4.0,
-    );
-    // 中层青蓝光波
-    drawWave(
-      color: const Color(0xFF42E8FF).withValues(alpha: 0.86),
-      amp: baseAmp * 1.15,
-      freq: 1.75,
-      shift: 0.2,
-      strokeW: 3.0,
-      blur: 2.2,
-    );
-    // 中心粉紫光弦
-    drawWave(
-      color: const Color(0xFFFF7CE5).withValues(alpha: 0.70),
-      amp: baseAmp * 0.92,
-      freq: 1.5,
-      shift: 2.8,
-      strokeW: 2.2,
-      blur: 1.4,
-    );
-    // 最表层锋利纯白高光主弦
-    drawWave(
-      color: Colors.white.withValues(alpha: 0.96),
-      amp: baseAmp * 0.60,
-      freq: 1.2,
-      shift: 0.0,
-      strokeW: 1.55,
-      blur: 0.0,
-    );
+    if (isPlaying) {
+      // 播放态：极简 3 柱强调色声波律动
+      const baseH = [0.19, 0.30, 0.21];
+      const shifts = [0.0, 1.9, 3.7];
+      final gap = size.width * 0.115;
+      final sw = (size.width * 0.052).clamp(2.0, 2.8);
+      for (var i = 0; i < 3; i++) {
+        final amp = 0.55 + 0.45 * (0.5 + 0.5 * math.sin(phase * 1.5 + shifts[i]));
+        final h = size.height * baseH[i] * amp;
+        final x = c.dx + (i - 1) * gap;
+        canvas.drawLine(
+          Offset(x, c.dy - h / 2),
+          Offset(x, c.dy + h / 2),
+          Paint()
+            ..color = i == 1 ? accent : foreground
+            ..strokeWidth = sw
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+    } else {
+      // 暂停态：利落居中的极简圆角播放三角符
+      final triR = size.width * 0.155;
+      final dx = triR * 0.18;
+      final path = Path()
+        ..moveTo(c.dx - triR * 0.65 + dx, c.dy - triR * 0.85)
+        ..lineTo(c.dx + triR * 0.95 + dx, c.dy)
+        ..lineTo(c.dx - triR * 0.65 + dx, c.dy + triR * 0.85)
+        ..close();
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = foreground
+          ..style = PaintingStyle.fill
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _FluidWaveOrbPainter oldDelegate) {
-    return oldDelegate.phase != phase || oldDelegate.isPlaying != isPlaying;
+  bool shouldRepaint(covariant _AcousticPulseDialPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.phase != phase ||
+        oldDelegate.isPlaying != isPlaying ||
+        oldDelegate.accent != accent ||
+        oldDelegate.foreground != foreground;
   }
 }
 
-/// 动态封面渲染引擎（Dynamic Motion Artwork）：
+/// 动态封面渲染引擎（UltraPod-Lite 原创「极光黑胶声纹光场」）：
 /// - 支持动图 bytes（GIF/APNG/WebP 原生循环播放）
-/// - 对静态高清封面施加播放态缓慢 Ken Burns 呼吸微推拉与极光雾纱漂移
-/// - 对无实图渐变封面渲染 Apple Music 风格 4 球液态色晕流动融合
+/// - 静态高清封面在播放态施加慢速 Ken Burns 呼吸微推拉 + 柔光黑胶同心细纹
+/// - 无实图渐变封面呈现融合专辑主色的极光光场 + 旋转黑胶沟槽反光
 class DynamicMotionArtwork extends StatefulWidget {
   final AlbumModel album;
   final bool isPlaying;
@@ -619,7 +615,7 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
     super.initState();
     _motionCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 14),
+      duration: const Duration(seconds: 16),
     );
     if (widget.isPlaying) {
       _motionCtrl.repeat();
@@ -676,9 +672,9 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
       animation: _motionCtrl,
       builder: (context, _) {
         final t = _motionCtrl.value * 2 * math.pi;
-        final kbScale = widget.isPlaying ? (1.04 + 0.045 * math.sin(t)) : 1.0;
-        final kbX = widget.isPlaying ? 0.025 * math.sin(t * 0.7) : 0.0;
-        final kbY = widget.isPlaying ? 0.020 * math.cos(t * 0.9) : 0.0;
+        final kbScale = widget.isPlaying ? (1.03 + 0.045 * math.sin(t)) : 1.0;
+        final kbX = widget.isPlaying ? 0.02 * math.sin(t * 0.7) : 0.0;
+        final kbY = widget.isPlaying ? 0.018 * math.cos(t * 0.9) : 0.0;
 
         if (bytes != null && bytes.isNotEmpty) {
           return Stack(
@@ -693,18 +689,17 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
                   gaplessPlayback: true,
                 ),
               ),
-              // 极克制的流动极光氛围薄纱，增强动态景深
               IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: RadialGradient(
                       center: Alignment(
-                        0.4 * math.sin(t),
-                        -0.3 + 0.3 * math.cos(t * 0.8),
+                        0.3 * math.sin(t),
+                        -0.25 + 0.2 * math.cos(t * 0.8),
                       ),
-                      radius: 0.95,
+                      radius: 0.9,
                       colors: [
-                        album.coverPrimary.withValues(alpha: 0.22),
+                        album.coverPrimary.withValues(alpha: 0.16),
                         Colors.transparent,
                       ],
                     ),
@@ -715,12 +710,12 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
           );
         }
 
-        // 无实图时：4 球液态极光动态封面（Apple Music Living Artwork 质感）
         return CustomPaint(
-          painter: _LivingMeshArtworkPainter(
+          painter: _VinylAuroraArtworkPainter(
             primary: album.coverPrimary,
             secondary: album.coverSecondary,
             phase: t,
+            isPlaying: widget.isPlaying,
           ),
         );
       },
@@ -728,100 +723,108 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
   }
 }
 
-class _LivingMeshArtworkPainter extends CustomPainter {
+/// UltraPod-Lite 原创动态背景：极光渐变 + 柔和旋转黑胶同心细纹与扫光扇区
+class _VinylAuroraArtworkPainter extends CustomPainter {
   final Color primary;
   final Color secondary;
   final double phase;
+  final bool isPlaying;
 
-  const _LivingMeshArtworkPainter({
+  const _VinylAuroraArtworkPainter({
     required this.primary,
     required this.secondary,
     required this.phase,
+    required this.isPlaying,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final darkBase = Color.lerp(primary, const Color(0xFF06070B), 0.72) ??
-        const Color(0xFF06070B);
+    final darkBase = Color.lerp(primary, const Color(0xFF07080D), 0.76) ??
+        const Color(0xFF07080D);
     canvas.drawRect(rect, Paint()..color = darkBase);
-
-    final hslP = HSLColor.fromColor(primary);
-    final orb3 = hslP.withHue((hslP.hue + 48) % 360).withLightness(0.56).toColor();
-    final orb4 = hslP.withHue((hslP.hue + 210) % 360).withLightness(0.48).toColor();
-
-    void drawOrb(Offset center, double r, Color color, double alpha) {
-      canvas.drawCircle(
-        center,
-        r,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              color.withValues(alpha: alpha),
-              color.withValues(alpha: 0.0),
-            ],
-          ).createShader(Rect.fromCircle(center: center, radius: r)),
-      );
-    }
 
     final w = size.width;
     final h = size.height;
-    final maxR = math.max(w, h) * 0.68;
+    final maxR = math.max(w, h) * 0.72;
 
-    drawOrb(
-      Offset(
-        w * (0.28 + 0.18 * math.sin(phase)),
-        h * (0.30 + 0.16 * math.cos(phase * 0.9)),
-      ),
+    void glow(Offset c, double r, Color col, double a) {
+      canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [col.withValues(alpha: a), col.withValues(alpha: 0.0)],
+          ).createShader(Rect.fromCircle(center: c, radius: r)),
+      );
+    }
+
+    // 随专辑主色缓慢呼吸漂移的双层极光光晕
+    glow(
+      Offset(w * (0.28 + 0.14 * math.sin(phase)), h * (0.28 + 0.12 * math.cos(phase * 0.9))),
       maxR,
       primary,
-      0.82,
+      0.72,
     );
-    drawOrb(
-      Offset(
-        w * (0.74 + 0.15 * math.cos(phase * 1.1)),
-        h * (0.64 + 0.18 * math.sin(phase * 0.8)),
-      ),
-      maxR * 0.92,
+    glow(
+      Offset(w * (0.74 + 0.12 * math.cos(phase * 1.1)), h * (0.66 + 0.14 * math.sin(phase * 0.8))),
+      maxR * 0.9,
       secondary,
-      0.78,
-    );
-    drawOrb(
-      Offset(
-        w * (0.68 + 0.20 * math.sin(phase * 0.7 + 1.8)),
-        h * (0.24 + 0.14 * math.cos(phase + 1.1)),
-      ),
-      maxR * 0.78,
-      orb3,
-      0.56,
-    );
-    drawOrb(
-      Offset(
-        w * (0.32 + 0.16 * math.cos(phase * 0.6 + 2.4)),
-        h * (0.76 + 0.14 * math.sin(phase * 1.2 + 0.5)),
-      ),
-      maxR * 0.72,
-      orb4,
-      0.46,
+      0.66,
     );
 
-    // 中央轻柔唱片微光环（极克制）
-    final c = Offset(w / 2, h * 0.44);
+    // 专属签名：极淡优雅的黑胶同心沟槽与慢速扫光扇区
+    final center = Offset(w / 2, h * 0.44);
+    final baseR = math.min(w, h) * 0.44;
+    final groovePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.75;
+    for (var frac = 0.28; frac <= 1.18; frac += 0.11) {
+      groovePaint.color = Colors.white.withValues(alpha: frac <= 0.84 ? 0.08 : 0.04);
+      canvas.drawCircle(center, baseR * frac, groovePaint);
+    }
+
+    // 随播放缓慢旋转的细腻反光扇区
+    if (isPlaying) {
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.rotate(phase);
+      final discRect = Rect.fromCircle(center: Offset.zero, radius: baseR * 0.96);
+      canvas.drawCircle(
+        Offset.zero,
+        baseR * 0.96,
+        Paint()
+          ..shader = SweepGradient(
+            colors: [
+              Colors.white.withValues(alpha: 0.0),
+              Colors.white.withValues(alpha: 0.10),
+              Colors.white.withValues(alpha: 0.0),
+              Colors.white.withValues(alpha: 0.07),
+              Colors.white.withValues(alpha: 0.0),
+            ],
+            stops: const [0.0, 0.14, 0.28, 0.62, 1.0],
+          ).createShader(discRect),
+      );
+      canvas.restore();
+    }
+
+    // 极简唱片中心圆心环
     canvas.drawCircle(
-      c,
-      math.min(w, h) * 0.28,
+      center,
+      baseR * 0.11,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0
-        ..color = Colors.white.withValues(alpha: 0.12),
+        ..strokeWidth = 1.2
+        ..color = Colors.white.withValues(alpha: 0.26),
     );
   }
 
   @override
-  bool shouldRepaint(covariant _LivingMeshArtworkPainter oldDelegate) {
+  bool shouldRepaint(covariant _VinylAuroraArtworkPainter oldDelegate) {
     return oldDelegate.phase != phase ||
         oldDelegate.primary != primary ||
-        oldDelegate.secondary != secondary;
+        oldDelegate.secondary != secondary ||
+        oldDelegate.isPlaying != isPlaying;
   }
 }
 
@@ -896,10 +899,16 @@ class _GlassThumbnailArtworkState extends State<_GlassThumbnailArtwork> {
         ),
       ),
       child: Center(
-        child: Icon(
-          Icons.music_note_rounded,
-          size: widget.size * 0.48,
-          color: Colors.white.withValues(alpha: 0.92),
+        child: Container(
+          width: widget.size * 0.28,
+          height: widget.size * 0.28,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.78),
+              width: 1.8,
+            ),
+          ),
         ),
       ),
     );
@@ -907,20 +916,17 @@ class _GlassThumbnailArtworkState extends State<_GlassThumbnailArtwork> {
 }
 
 class _EmptyNoteBadge extends StatelessWidget {
-  const _EmptyNoteBadge();
+  final Color accent;
+  const _EmptyNoteBadge({required this.accent});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFFF8AA1), Color(0xFFFF5C7C)],
-        ),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.16),
       ),
-      child: const Center(
-        child: Icon(Icons.music_note_rounded, color: Colors.white, size: 26),
+      child: Center(
+        child: Icon(Icons.music_note_rounded, color: accent, size: 22),
       ),
     );
   }
