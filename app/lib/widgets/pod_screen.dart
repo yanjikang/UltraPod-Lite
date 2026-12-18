@@ -47,8 +47,8 @@ class PodScreen extends StatelessWidget {
                 ),
               Expanded(
                 child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 240),
-                  switchInCurve: Curves.easeOutCubic,
+                  duration: const Duration(milliseconds: 300),
+                  switchInCurve: Curves.easeOutQuart,
                   switchOutCurve: Curves.easeInCubic,
                   transitionBuilder: (child, animation) {
                     final isNowPlayingChild =
@@ -57,21 +57,34 @@ class PodScreen extends StatelessWidget {
                       return FadeTransition(
                         opacity: animation,
                         child: ScaleTransition(
-                          scale: Tween<double>(begin: 0.90, end: 1.0)
-                              .animate(animation),
+                          scale: Tween<double>(begin: 0.86, end: 1.0)
+                              .animate(CurvedAnimation(
+                            parent: animation,
+                            curve: Curves.easeOutBack,
+                          )),
                           child: child,
                         ),
                       );
                     }
                     final beginOffset = controller.lastTransitionIsPush
-                        ? const Offset(1.0, 0.0)
-                        : const Offset(-0.35, 0.0);
+                        ? const Offset(0.28, 0.0)
+                        : const Offset(-0.20, 0.0);
+                    final beginScale = controller.lastTransitionIsPush
+                        ? 0.96
+                        : 1.03;
                     return SlideTransition(
                       position: Tween<Offset>(
                         begin: beginOffset,
                         end: Offset.zero,
                       ).animate(animation),
-                      child: FadeTransition(opacity: animation, child: child),
+                      child: ScaleTransition(
+                        scale: Tween<double>(begin: beginScale, end: 1.0)
+                            .animate(animation),
+                        child: FadeTransition(
+                          opacity: animation,
+                          child: child,
+                        ),
+                      ),
                     );
                   },
                   child: KeyedSubtree(
@@ -281,134 +294,141 @@ class _StatusBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final parent = controller.parentTitle;
     final depth = controller.stackDepth;
+    final progress = controller.progress.clamp(0.0, 1.0);
 
-    return Container(
-      padding: EdgeInsets.fromLTRB(14, topPadding, 14, 7),
+    return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color.lerp(skin.statusBarBg, skin.highlightText, 0.04) ??
-                skin.statusBarBg,
-            skin.statusBarBg,
-          ],
-        ),
-        border: Border(
-          bottom: BorderSide(
-            color: skin.divider.withValues(alpha: 0.9),
-            width: 0.8,
-          ),
-        ),
+        color: skin.statusBarBg,
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 20,
-            height: 20,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: skin.accent.withValues(alpha: controller.isPlaying ? 0.16 : 0.08),
-              border: Border.all(
-                color: skin.accent.withValues(alpha: controller.isPlaying ? 0.45 : 0.2),
-                width: 0.7,
-              ),
-            ),
-            child: _MorphPlayPauseIcon(
-              isPlaying: controller.isPlaying,
-              size: 12.5,
-              color: skin.accent,
-            ),
-          ),
-          const SizedBox(width: 7),
-          Expanded(
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, topPadding, 16, 7),
             child: Row(
               children: [
-                if (parent != null && depth >= 2) ...[
-                  Flexible(
-                    flex: 0,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 68),
-                      child: Text(
-                        parent,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: skin.secondaryText.withValues(alpha: 0.8),
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w500,
+                _MorphPlayPauseIcon(
+                  isPlaying: controller.isPlaying,
+                  size: 13.5,
+                  color: controller.isPlaying ? skin.accent : skin.secondaryText,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    layoutBuilder: (currentChild, previousChildren) => Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [
+                        ...previousChildren,
+                        if (currentChild != null) currentChild,
+                      ],
+                    ),
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0.08, 0.0),
+                          end: Offset.zero,
+                        ).animate(anim),
+                        child: child,
+                      ),
+                    ),
+                    child: Row(
+                      key: ValueKey('title-${controller.currentTitle}-$depth'),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (parent != null && depth >= 3) ...[
+                          Flexible(
+                            flex: 0,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 64),
+                              child: Text(
+                                parent,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: skin.secondaryText.withValues(alpha: 0.72),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            child: Text(
+                              '›',
+                              style: TextStyle(
+                                color: skin.secondaryText.withValues(alpha: 0.5),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                        Flexible(
+                          child: Text(
+                            controller.currentTitle,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: skin.primaryText,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.1,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  controller.activeSource.badge,
+                  style: TextStyle(
+                    color: skin.secondaryText.withValues(alpha: 0.78),
+                    fontSize: 9.2,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _MiniBatteryGlyph(
+                  primaryColor: skin.primaryText,
+                  secondaryColor: skin.secondaryText,
+                  accentColor: skin.accent,
+                  charging: true,
+                ),
+              ],
+            ),
+          ),
+          // 底边极细分割线 + 隐形播放进度微光丝线
+          SizedBox(
+            height: 1.5,
+            width: double.infinity,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: skin.divider.withValues(alpha: 0.7),
+                  ),
+                ),
+                if (progress > 0.005)
+                  FractionallySizedBox(
+                    widthFactor: progress,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            skin.accent.withValues(alpha: 0.35),
+                            skin.accent,
+                          ],
                         ),
                       ),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 13,
-                      color: skin.secondaryText.withValues(alpha: 0.55),
-                    ),
-                  ),
-                ],
-                Expanded(
-                  child: Text(
-                    controller.currentTitle,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: skin.primaryText,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.15,
-                    ),
-                  ),
-                ),
               ],
             ),
-          ),
-          const SizedBox(width: 6),
-          // 精密音源状态微灯胶囊徽章
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
-            decoration: BoxDecoration(
-              color: skin.screenBg.withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: skin.divider.withValues(alpha: 0.9),
-                width: 0.7,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 4.5,
-                  height: 4.5,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: controller.isPlaying ? skin.accent : skin.secondaryText,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  controller.activeSource.badge,
-                  style: TextStyle(
-                    color: skin.secondaryText,
-                    fontSize: 8.8,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 7),
-          // 拟物精密电池电量槽
-          _MiniBatteryGlyph(
-            primaryColor: skin.primaryText,
-            secondaryColor: skin.secondaryText,
-            accentColor: skin.accent,
-            charging: true,
           ),
         ],
       ),
@@ -617,7 +637,85 @@ class _MiniEqualizerBarsState extends State<_MiniEqualizerBars>
   }
 }
 
-/// UltraPod 精密声学玻璃主页：动态环境弥散光晕 + 3D 弧形水晶图标队列 + 分页指示器 + 悬浮播放舱
+/// 每次挂载或 [trigger] 变更时触发一次斜向玻璃高光掠过（自然结束，不挂起 pumpAndSettle）
+class _SpecularSheen extends StatefulWidget {
+  final Object? trigger;
+  final BorderRadius borderRadius;
+  final double intensity;
+  final Duration duration;
+
+  const _SpecularSheen({
+    required this.trigger,
+    required this.borderRadius,
+    this.intensity = 0.42,
+    this.duration = const Duration(milliseconds: 560),
+  });
+
+  @override
+  State<_SpecularSheen> createState() => _SpecularSheenState();
+}
+
+class _SpecularSheenState extends State<_SpecularSheen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: widget.duration)
+      ..forward();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SpecularSheen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.trigger != widget.trigger) {
+      _ctrl.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ClipRRect(
+        borderRadius: widget.borderRadius,
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (context, _) {
+            final t = Curves.easeOutCubic.transform(_ctrl.value);
+            if (_ctrl.value <= 0.0 || _ctrl.value >= 1.0) {
+              return const SizedBox.shrink();
+            }
+            final beginX = -1.8 + t * 3.6;
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment(beginX, -1.0),
+                  end: Alignment(beginX + 0.72, 1.0),
+                  colors: [
+                    Colors.white.withValues(alpha: 0.0),
+                    Colors.white.withValues(alpha: widget.intensity),
+                    Colors.white.withValues(alpha: 0.0),
+                  ],
+                  stops: const [0.0, 0.5, 1.0],
+                ),
+              ),
+              child: const SizedBox.expand(),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// UltraPod 纯净光学主页：极光弥散光晕 + 3D 弧形水晶图标队列 + 流光掠过 + 极简悬浮播放舱
 class _HomeCarouselView extends StatelessWidget {
   final SkinModel skin;
   final PodController controller;
@@ -675,29 +773,32 @@ class _HomeCarouselView extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 复古精密声学微光栅背景
+        // 极克制的经典丝纹底色（大幅降噪，突出光影与空间）
         CustomPaint(
           painter: _RetroStripeBgPainter(
             baseColor: skin.screenBg,
-            stripeColor: skin.divider.withValues(alpha: isLight ? 0.45 : 0.34),
+            stripeColor: skin.divider.withValues(alpha: isLight ? 0.24 : 0.16),
           ),
         ),
-        // 随焦点应用动态切换的环境弥散光晕（Ambient Aurora）
+        // 随焦点应用动态流转的双层柔和极光弥散光晕
         Positioned.fill(
           child: IgnorePointer(
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 360),
+              duration: const Duration(milliseconds: 520),
               curve: Curves.easeOutCubic,
               decoration: BoxDecoration(
                 gradient: RadialGradient(
-                  center: const Alignment(0.0, -0.22),
-                  radius: 0.85,
+                  center: Alignment(
+                    (focusIdx - 2) * 0.14,
+                    -0.28,
+                  ),
+                  radius: 0.92,
                   colors: [
-                    focusedApp.colorTop.withValues(alpha: isLight ? 0.16 : 0.24),
-                    focusedApp.colorBottom.withValues(alpha: isLight ? 0.06 : 0.11),
+                    focusedApp.colorTop.withValues(alpha: isLight ? 0.20 : 0.30),
+                    focusedApp.colorBottom.withValues(alpha: isLight ? 0.06 : 0.12),
                     skin.screenBg.withValues(alpha: 0.0),
                   ],
-                  stops: const [0.0, 0.48, 1.0],
+                  stops: const [0.0, 0.46, 1.0],
                 ),
               ),
             ),
@@ -705,66 +806,75 @@ class _HomeCarouselView extends StatelessWidget {
         ),
         Column(
           children: [
-            // 中央 3D 弧形景深大图标滚动队列
+            // 中央 3D 弧形景深大图标队列
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  return Stack(
-                    alignment: Alignment.center,
-                    children: List.generate(_apps.length, (i) {
-                      final delta = i - focusIdx;
-                      final absDelta = delta.abs();
-                      if (absDelta > 2) return const SizedBox.shrink();
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0.92, end: 1.0),
+                duration: const Duration(milliseconds: 420),
+                curve: Curves.easeOutBack,
+                builder: (context, openScale, child) => Transform.scale(
+                  scale: openScale,
+                  child: child,
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: List.generate(_apps.length, (i) {
+                    final delta = i - focusIdx;
+                    final absDelta = delta.abs();
+                    if (absDelta > 2) return const SizedBox.shrink();
 
-                      final offsetX = delta == 0
-                          ? 0.0
-                          : delta.sign * (104.0 + (absDelta - 1) * 72.0);
-                      final offsetY = delta == 0
-                          ? -8.0
-                          : (absDelta == 1 ? 3.0 : 12.0);
-                      final scale = delta == 0
-                          ? 1.02
-                          : (absDelta == 1 ? 0.68 : 0.48);
-                      final rotY = delta == 0
-                          ? 0.0
-                          : (delta > 0 ? -0.34 : 0.34);
-                      final opacity = delta == 0
-                          ? 1.0
-                          : (absDelta == 1 ? 0.68 : 0.26);
+                    final offsetX = delta == 0
+                        ? 0.0
+                        : delta.sign * (108.0 + (absDelta - 1) * 70.0);
+                    final offsetY = delta == 0
+                        ? -6.0
+                        : (absDelta == 1 ? 6.0 : 18.0);
+                    final scale = delta == 0
+                        ? 1.04
+                        : (absDelta == 1 ? 0.68 : 0.48);
+                    final rotY = delta == 0
+                        ? 0.0
+                        : (delta > 0 ? -0.36 : 0.36);
+                    final opacity = delta == 0
+                        ? 1.0
+                        : (absDelta == 1 ? 0.62 : 0.22);
 
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 280),
-                        curve: Curves.easeOutBack,
-                        transform: Matrix4.identity()
-                          ..setEntry(3, 2, 0.0022)
-                          ..translateByDouble(offsetX, offsetY, -absDelta * 36.0, 1.0)
-                          ..rotateY(rotY)
-                          ..scaleByDouble(scale, scale, 1.0, 1.0),
-                        transformAlignment: Alignment.center,
-                        child: AnimatedOpacity(
-                          duration: const Duration(milliseconds: 210),
-                          opacity: opacity,
-                          child: _HomeAppTile(
-                            meta: _apps[i],
-                            isFocused: delta == 0,
-                          ),
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 340),
+                      curve: Curves.easeOutBack,
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, 0.0024)
+                        ..translateByDouble(offsetX, offsetY, -absDelta * 40.0, 1.0)
+                        ..rotateY(rotY)
+                        ..scaleByDouble(scale, scale, 1.0, 1.0),
+                      transformAlignment: Alignment.center,
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 220),
+                        opacity: opacity,
+                        child: _HomeAppTile(
+                          meta: _apps[i],
+                          isFocused: delta == 0,
+                          focusTrigger: delta == 0 ? focusIdx : -1,
                         ),
-                      );
-                    }),
-                  );
-                },
+                      ),
+                    );
+                  }),
+                ),
               ),
             ),
-            // 当前焦点应用名称、副标题与精密分页胶囊指示器
+            // 焦点标题与副标题（平滑上下轻浮切换）
             AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
+              duration: const Duration(milliseconds: 220),
               transitionBuilder: (child, anim) => FadeTransition(
                 opacity: anim,
                 child: SlideTransition(
                   position: Tween<Offset>(
-                    begin: const Offset(0, 0.16),
+                    begin: const Offset(0, 0.22),
                     end: Offset.zero,
-                  ).animate(anim),
+                  ).animate(CurvedAnimation(
+                    parent: anim,
+                    curve: Curves.easeOutCubic,
+                  )),
                   child: child,
                 ),
               ),
@@ -775,75 +885,69 @@ class _HomeCarouselView extends StatelessWidget {
                     focusedApp.title,
                     style: TextStyle(
                       color: skin.primaryText,
-                      fontSize: 16,
+                      fontSize: 16.5,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 0.25,
+                      letterSpacing: 0.1,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     focusIdx == 0
-                        ? '${controller.activeSource.label} · 中心键进入'
+                        ? '${controller.activeSource.label} · 按中心键进入'
                         : focusedApp.subtitle,
                     style: TextStyle(
-                      color: skin.secondaryText,
-                      fontSize: 10.2,
+                      color: skin.secondaryText.withValues(alpha: 0.86),
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: 8),
+            // 极简分页细胶囊点
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(_apps.length, (i) {
                 final active = i == focusIdx;
                 return AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOutCubic,
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutBack,
                   margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                  width: active ? 16 : 4.5,
-                  height: 4.5,
+                  width: active ? 16 : 4,
+                  height: 4,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(3),
                     color: active
                         ? focusedApp.colorTop
-                        : skin.secondaryText.withValues(alpha: 0.30),
+                        : skin.secondaryText.withValues(alpha: 0.28),
                   ),
                 );
               }),
             ),
-            const SizedBox(height: 9),
-            // 底部悬浮「正在播放」Frosted Hi-Fi 播放舱
+            const SizedBox(height: 11),
+            // 极简通透「正在播放」悬浮磨砂胶囊条（去掉冗余边框与圆环）
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 11),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(15),
+                borderRadius: BorderRadius.circular(16),
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                   child: Container(
                     height: 50,
                     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          skin.statusBarBg.withValues(alpha: isLight ? 0.84 : 0.82),
-                          skin.screenBg.withValues(alpha: isLight ? 0.72 : 0.76),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(15),
+                      color: skin.statusBarBg.withValues(alpha: isLight ? 0.78 : 0.72),
+                      borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: skin.highlightText.withValues(alpha: isLight ? 0.55 : 0.12),
-                        width: 0.9,
+                        color: skin.highlightText.withValues(alpha: isLight ? 0.5 : 0.10),
+                        width: 0.7,
                       ),
                       boxShadow: [
                         BoxShadow(
                           color: skin.screenBezel.withValues(alpha: 0.28),
-                          blurRadius: 14,
-                          offset: const Offset(0, 5),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
                         ),
                       ],
                     ),
@@ -866,62 +970,30 @@ class _HomeCarouselView extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: skin.primaryText,
-                                  fontSize: 11.8,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.1,
                                 ),
                               ),
                               const SizedBox(height: 3.5),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(2.5),
-                                      child: LinearProgressIndicator(
-                                        value: controller.progress,
-                                        minHeight: 3.2,
-                                        backgroundColor:
-                                            skin.divider.withValues(alpha: 0.9),
-                                        valueColor: AlwaysStoppedAnimation<Color>(
-                                          skin.accent,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Text(
-                                    album.artist,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: skin.secondaryText,
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
+                              Text(
+                                album.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: skin.secondaryText,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(width: 9),
-                        Container(
-                          width: 28,
-                          height: 28,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: skin.accent.withValues(alpha: 0.14),
-                            border: Border.all(
-                              color: skin.accent.withValues(alpha: 0.35),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: _MiniEqualizerBars(
-                            isPlaying: controller.isPlaying,
-                            color: skin.accent,
-                          ),
+                        const SizedBox(width: 10),
+                        _MiniEqualizerBars(
+                          isPlaying: controller.isPlaying,
+                          color: skin.accent,
                         ),
+                        const SizedBox(width: 4),
                       ],
                     ),
                   ),
@@ -954,56 +1026,62 @@ class _HomeAppMeta {
 class _HomeAppTile extends StatelessWidget {
   final _HomeAppMeta meta;
   final bool isFocused;
+  final int focusTrigger;
 
-  const _HomeAppTile({required this.meta, required this.isFocused});
+  const _HomeAppTile({
+    required this.meta,
+    required this.isFocused,
+    required this.focusTrigger,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(25);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 94,
-          height: 94,
+          width: 96,
+          height: 96,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: radius,
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [meta.colorTop, meta.colorBottom],
             ),
             border: Border.all(
-              color: Colors.white.withValues(alpha: isFocused ? 0.45 : 0.16),
-              width: isFocused ? 1.6 : 1.0,
+              color: Colors.white.withValues(alpha: isFocused ? 0.48 : 0.16),
+              width: isFocused ? 1.4 : 0.9,
             ),
             boxShadow: [
               BoxShadow(
-                color: meta.colorBottom.withValues(alpha: isFocused ? 0.55 : 0.22),
-                blurRadius: isFocused ? 24 : 10,
+                color: meta.colorBottom.withValues(alpha: isFocused ? 0.58 : 0.22),
+                blurRadius: isFocused ? 28 : 10,
                 spreadRadius: isFocused ? 1 : 0,
-                offset: const Offset(0, 10),
+                offset: const Offset(0, 11),
               ),
               BoxShadow(
-                color: meta.colorTop.withValues(alpha: isFocused ? 0.26 : 0.0),
+                color: meta.colorTop.withValues(alpha: isFocused ? 0.28 : 0.0),
                 blurRadius: 18,
-                offset: const Offset(0, -2),
+                offset: const Offset(0, -3),
               ),
             ],
           ),
           child: Stack(
             alignment: Alignment.center,
             children: [
-              // 顶部拟物玻璃斜切高光反光层
+              // 顶部拟物玻璃斜切高光层
               Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
-                height: 46,
+                height: 48,
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(22),
-                      bottom: Radius.elliptical(48, 12),
+                      top: Radius.circular(23),
+                      bottom: Radius.elliptical(52, 13),
                     ),
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
@@ -1023,24 +1101,33 @@ class _HomeAppTile extends StatelessWidget {
                 shadows: [
                   Shadow(
                     color: Colors.black.withValues(alpha: 0.28),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
                   ),
                 ],
               ),
+              // 每次聚焦时斜向掠过的清透流光
+              if (isFocused)
+                Positioned.fill(
+                  child: _SpecularSheen(
+                    trigger: focusTrigger,
+                    borderRadius: radius,
+                    intensity: 0.44,
+                    duration: const Duration(milliseconds: 580),
+                  ),
+                ),
             ],
           ),
         ),
-        // 底部柔和地面反光倒影条
-        const SizedBox(height: 5),
+        const SizedBox(height: 6),
         Container(
-          width: 68,
+          width: 72,
           height: 8,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
             gradient: RadialGradient(
               colors: [
-                meta.colorTop.withValues(alpha: isFocused ? 0.34 : 0.12),
+                meta.colorTop.withValues(alpha: isFocused ? 0.38 : 0.10),
                 Colors.transparent,
               ],
             ),
@@ -1068,16 +1155,9 @@ class _RetroStripeBgPainter extends CustomPainter {
     );
     final paint = Paint()
       ..color = stripeColor
-      ..strokeWidth = 0.7;
-    for (double x = 0; x < size.width; x += 6) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    // 极克制的精密水平声学微网线
-    final hPaint = Paint()
-      ..color = stripeColor.withValues(alpha: stripeColor.a * 0.45)
       ..strokeWidth = 0.6;
-    for (double y = 0; y < size.height; y += 18) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), hPaint);
+    for (double x = 0; x < size.width; x += 8) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
     }
   }
 
@@ -1087,9 +1167,9 @@ class _RetroStripeBgPainter extends CustomPainter {
   }
 }
 
-/// 精密 Hi-Fi 二三级分屏控制台：
-/// 左列（层级顶条 + 语义微图标 + 圆角悬浮玻璃高亮游标 + 胶囊角标 + 滚动滑轨 + 橡皮筋微弹）
-/// 右列（上下文智能预览 OLED 舞台：黑胶微露唱片机 / 皮肤微缩机预览 / 统计仪表盘 / 状态卡片）
+/// 极简灵动二三级分屏菜单：
+/// 左列（纯净大留白文字 + 错峰级联入场 + 弹性流光高亮带 + 触界橡皮筋回弹）
+/// 右列（无边框光学预览舞台：真实旋转黑胶唱片机 / 3D 迷你机身皮肤海报 / 通透光环预览）
 class _SplitMenuView extends StatefulWidget {
   final SkinModel skin;
   final PodController controller;
@@ -1101,13 +1181,14 @@ class _SplitMenuView extends StatefulWidget {
 }
 
 class _SplitMenuViewState extends State<_SplitMenuView>
-    with SingleTickerProviderStateMixin {
-  static const double _itemHeight = 34.0;
-  static const double _listTopPadding = 4.0;
+    with TickerProviderStateMixin {
+  static const double _itemHeight = 36.0;
+  static const double _listTopPadding = 10.0;
   static const double _maxBounceOffset = 6.0;
 
   final ScrollController _scrollController = ScrollController();
   late final AnimationController _bounceCtrl;
+  late final AnimationController _cascadeCtrl;
   StreamSubscription<PodInputAction>? _inputSub;
 
   double _scrollOffset = 0.0;
@@ -1124,6 +1205,10 @@ class _SplitMenuViewState extends State<_SplitMenuView>
       vsync: this,
       duration: const Duration(milliseconds: 180),
     );
+    _cascadeCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 360),
+    )..forward();
     _scrollController.addListener(_onScroll);
     _subscribeInput();
   }
@@ -1154,7 +1239,6 @@ class _SplitMenuViewState extends State<_SplitMenuView>
     if (items.isEmpty) return;
     final currentIdx = controller.selectedIndex.clamp(0, items.length - 1);
 
-    // PodController._handleInput 已同步执行完毕：若滚动前后均停在边界，则触发橡皮筋微弹
     if (action == PodInputAction.scrollPrev &&
         _prevSelectedIndex == 0 &&
         currentIdx == 0) {
@@ -1179,7 +1263,11 @@ class _SplitMenuViewState extends State<_SplitMenuView>
     if (oldWidget.controller != widget.controller) {
       _subscribeInput();
     }
+    final pageChanged = _boundPage != widget.controller.currentPage;
     _boundPage = widget.controller.currentPage;
+    if (pageChanged) {
+      _cascadeCtrl.forward(from: 0.0);
+    }
     final items = widget.controller.currentItems();
     if (items.isNotEmpty) {
       _prevSelectedIndex =
@@ -1203,8 +1291,8 @@ class _SplitMenuViewState extends State<_SplitMenuView>
     double? target;
     if (itemTop < currentOffset) {
       target = itemTop;
-    } else if (itemBottom > currentOffset + viewport - 8) {
-      target = itemBottom - viewport + 8;
+    } else if (itemBottom > currentOffset + viewport - 12) {
+      target = itemBottom - viewport + 12;
     }
     if (target != null) {
       final clamped =
@@ -1222,63 +1310,8 @@ class _SplitMenuViewState extends State<_SplitMenuView>
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _bounceCtrl.dispose();
+    _cascadeCtrl.dispose();
     super.dispose();
-  }
-
-  static IconData _resolveMenuIcon(PodPageType page, String title) {
-    if (title.contains('播放列表')) return Icons.queue_music_rounded;
-    if (title.contains('艺术家')) return Icons.person_outline_rounded;
-    if (title.contains('专辑')) return Icons.album_outlined;
-    if (title.contains('歌曲')) return Icons.music_note_rounded;
-    if (title.contains('文件夹')) return Icons.folder_open_rounded;
-    if (title.contains('切换音源')) return Icons.swap_horiz_rounded;
-    if (title.contains('开始新录音')) return Icons.fiber_manual_record_rounded;
-    if (title.contains('停止录音')) return Icons.stop_circle_rounded;
-    if (title.contains('编码格式')) return Icons.graphic_eq_rounded;
-    if (title.contains('导入 .upskin')) return Icons.file_upload_outlined;
-    if (title.contains('示例琥珀')) return Icons.auto_awesome_rounded;
-    if (title.contains('皮肤与外观')) return Icons.palette_outlined;
-    if (title.contains('音源账号')) return Icons.cloud_outlined;
-    if (title.contains('播放设置') || title.contains('睡眠')) {
-      return Icons.bedtime_outlined;
-    }
-    if (title.contains('触觉') || title.contains('全屏')) {
-      return Icons.vibration_rounded;
-    }
-    if (title.contains('关于') || title.contains('硬件')) {
-      return Icons.memory_rounded;
-    }
-    if (title.contains('队列')) return Icons.playlist_play_rounded;
-    if (title.contains('倍速')) return Icons.speed_rounded;
-    if (title.contains('删除') || title.contains('移除')) {
-      return Icons.delete_outline_rounded;
-    }
-
-    switch (page) {
-      case PodPageType.playlists:
-        return Icons.queue_music_rounded;
-      case PodPageType.artists:
-        return Icons.person_outline_rounded;
-      case PodPageType.albums:
-        return Icons.album_outlined;
-      case PodPageType.folders:
-        return Icons.folder_open_rounded;
-      case PodPageType.switchSource:
-        return Icons.hub_outlined;
-      case PodPageType.skinPicker:
-        return Icons.color_lens_outlined;
-      case PodPageType.voiceMemos:
-        return Icons.mic_none_rounded;
-      case PodPageType.songs:
-      case PodPageType.playlistTracks:
-      case PodPageType.artistTracks:
-      case PodPageType.albumTracks:
-      case PodPageType.folderTracks:
-      case PodPageType.queue:
-        return Icons.audiotrack_rounded;
-      default:
-        return Icons.tune_rounded;
-    }
   }
 
   @override
@@ -1290,306 +1323,207 @@ class _SplitMenuViewState extends State<_SplitMenuView>
         items.isEmpty ? 0 : controller.selectedIndex.clamp(0, items.length - 1);
     final highlightTop =
         _listTopPadding + selectedIdx * _itemHeight - _scrollOffset;
-    final levelTag = controller.stackDepth >= 3
-        ? 'LV.${controller.stackDepth} · 细分'
-        : 'LV.2 · 菜单';
     final isLight = skin.screenBg.computeLuminance() > 0.5;
-    final idxText = items.isEmpty
-        ? '00/00'
-        : '${(selectedIdx + 1).toString().padLeft(2, '0')}/${items.length.toString().padLeft(2, '0')}';
+    final pillRadius = BorderRadius.circular(10);
 
     return Row(
       children: [
-        // 左侧精密控制台菜单列表
+        // 左半屏：纯净大留白菜单列表
         Expanded(
-          flex: 11,
-          child: Column(
-            children: [
-              // 极简层级与序号微仪表条
-              Container(
-                height: 22,
-                padding: const EdgeInsets.symmetric(horizontal: 11),
-                decoration: BoxDecoration(
-                  color: skin.statusBarBg.withValues(alpha: 0.45),
-                  border: Border(
-                    bottom: BorderSide(
-                      color: skin.divider.withValues(alpha: 0.6),
-                      width: 0.6,
-                    ),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 4,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: skin.accent.withValues(alpha: 0.85),
+          flex: 10,
+          child: ClipRect(
+            child: AnimatedBuilder(
+              animation: _bounceCtrl,
+              builder: (context, child) {
+                final wave = math.sin(_bounceCtrl.value * math.pi);
+                final dy = _bounceDirection * _maxBounceOffset * wave;
+                return Transform.translate(
+                  offset: Offset(0, dy),
+                  child: child,
+                );
+              },
+              child: Stack(
+                children: [
+                  // 柔和圆角高亮光带（切换时带丝滑流光掠过）
+                  if (items.isNotEmpty)
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 140),
+                      curve: Curves.easeOutCubic,
+                      left: 10,
+                      right: 10,
+                      top: highlightTop + 2,
+                      height: _itemHeight - 4,
+                      child: IgnorePointer(
+                        child: Container(
+                          key: const ValueKey('split-menu-highlight-bar'),
+                          decoration: BoxDecoration(
+                            borderRadius: pillRadius,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                skin.highlightBg,
+                                skin.highlightBgBottom,
+                              ],
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: skin.highlightBg
+                                    .withValues(alpha: isLight ? 0.28 : 0.42),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: _SpecularSheen(
+                            trigger: '${controller.currentPage.name}-$selectedIdx',
+                            borderRadius: pillRadius,
+                            intensity: 0.26,
+                            duration: const Duration(milliseconds: 460),
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 5),
-                    Text(
-                      levelTag,
-                      style: TextStyle(
-                        color: skin.secondaryText,
-                        fontSize: 8.8,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.6,
-                      ),
+                  ListView.builder(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: _listTopPadding,
                     ),
-                    const Spacer(),
-                    Text(
-                      idxText,
-                      style: TextStyle(
-                        color: skin.secondaryText.withValues(alpha: 0.9),
-                        fontSize: 8.8,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.5,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ClipRect(
-                  child: AnimatedBuilder(
-                    animation: _bounceCtrl,
-                    builder: (context, child) {
-                      final wave = math.sin(_bounceCtrl.value * math.pi);
-                      final dy = _bounceDirection * _maxBounceOffset * wave;
-                      return Transform.translate(
-                        offset: Offset(0, dy),
-                        child: child,
+                    itemCount: items.length,
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      final isSelected = index == selectedIdx;
+                      final startFrac = (index * 0.08).clamp(0.0, 0.55);
+                      final endFrac = (startFrac + 0.45).clamp(0.2, 1.0);
+
+                      return AnimatedBuilder(
+                        animation: _cascadeCtrl,
+                        builder: (context, child) {
+                          final raw = ((_cascadeCtrl.value - startFrac) /
+                                  (endFrac - startFrac))
+                              .clamp(0.0, 1.0);
+                          final t = Curves.easeOutCubic.transform(raw);
+                          return Opacity(
+                            opacity: t,
+                            child: Transform.translate(
+                              offset: Offset((1.0 - t) * 14.0, 0.0),
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: SizedBox(
+                          height: _itemHeight,
+                          child: AnimatedPadding(
+                            duration: const Duration(milliseconds: 120),
+                            curve: Curves.easeOutCubic,
+                            padding: EdgeInsets.only(
+                              left: isSelected ? 22 : 18,
+                              right: 18,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    item.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: isSelected
+                                          ? skin.highlightText
+                                          : skin.primaryText,
+                                      fontSize: skin.itemSize + 0.2,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                if (item.trailing != null &&
+                                    item.trailing!.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 4),
+                                    child: Text(
+                                      item.trailing!,
+                                      style: TextStyle(
+                                        color: isSelected
+                                            ? skin.highlightText
+                                                .withValues(alpha: 0.85)
+                                            : skin.secondaryText
+                                                .withValues(alpha: 0.8),
+                                        fontSize: 10.2,
+                                        fontWeight: FontWeight.w500,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                if (item.hasChevron)
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 16,
+                                    color: isSelected
+                                        ? skin.highlightText
+                                            .withValues(alpha: 0.92)
+                                        : skin.secondaryText
+                                            .withValues(alpha: 0.55),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
                       );
                     },
-                    child: Stack(
-                      children: [
-                        // 悬浮圆角玻璃高亮游标滑块（60fps AnimatedPositioned + 左侧发光灯条 + 镜面顶线）
-                        if (items.isNotEmpty)
-                          AnimatedPositioned(
-                            duration: const Duration(milliseconds: 105),
-                            curve: Curves.easeOutCubic,
-                            left: 6,
-                            right: 9,
-                            top: highlightTop + 2,
-                            height: _itemHeight - 4,
-                            child: IgnorePointer(
-                              child: Container(
-                                key: const ValueKey('split-menu-highlight-bar'),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(9),
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: [
-                                      skin.highlightBg,
-                                      skin.highlightBgBottom,
-                                    ],
-                                  ),
-                                  border: Border.all(
-                                    color: skin.highlightText
-                                        .withValues(alpha: isLight ? 0.35 : 0.24),
-                                    width: 0.8,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: skin.highlightBg
-                                          .withValues(alpha: isLight ? 0.28 : 0.42),
-                                      blurRadius: 10,
-                                      offset: const Offset(0, 3),
-                                    ),
-                                  ],
-                                ),
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Container(
-                                    width: 2.8,
-                                    height: 14,
-                                    margin: const EdgeInsets.only(left: 3.5),
+                  ),
+                  // 极简隐形细线滚动提示（仅在列表超过 7 项时轻现）
+                  if (items.length > 7)
+                    Positioned(
+                      right: 3,
+                      top: 12,
+                      bottom: 12,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final trackH = constraints.maxHeight;
+                          final thumbH =
+                              (trackH * (7 / items.length)).clamp(20.0, trackH);
+                          final ratio = selectedIdx / (items.length - 1);
+                          final thumbTop = (trackH - thumbH) * ratio;
+                          return SizedBox(
+                            width: 2,
+                            child: Stack(
+                              children: [
+                                AnimatedPositioned(
+                                  duration: const Duration(milliseconds: 140),
+                                  curve: Curves.easeOutCubic,
+                                  top: thumbTop,
+                                  left: 0,
+                                  right: 0,
+                                  height: thumbH,
+                                  child: DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: skin.highlightText
-                                          .withValues(alpha: 0.92),
+                                      color: skin.secondaryText
+                                          .withValues(alpha: 0.35),
                                       borderRadius: BorderRadius.circular(2),
                                     ),
                                   ),
                                 ),
-                              ),
+                              ],
                             ),
-                          ),
-                        ListView.builder(
-                          controller: _scrollController,
-                          padding: const EdgeInsets.symmetric(
-                            vertical: _listTopPadding,
-                          ),
-                          itemCount: items.length,
-                          itemBuilder: (context, index) {
-                            final item = items[index];
-                            final isSelected = index == selectedIdx;
-                            final iconData = _resolveMenuIcon(
-                              controller.currentPage,
-                              item.title,
-                            );
-                            final isRecordStart =
-                                item.title.contains('开始新录音') ||
-                                item.title.contains('停止录音');
-
-                            return SizedBox(
-                              height: _itemHeight,
-                              child: AnimatedPadding(
-                                duration: const Duration(milliseconds: 110),
-                                curve: Curves.easeOutCubic,
-                                padding: EdgeInsets.only(
-                                  left: isSelected ? 17 : 13,
-                                  right: 13,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      iconData,
-                                      size: 13.5,
-                                      color: isSelected
-                                          ? skin.highlightText
-                                          : (isRecordStart
-                                              ? skin.accent
-                                              : skin.secondaryText
-                                                  .withValues(alpha: 0.85)),
-                                    ),
-                                    const SizedBox(width: 6.5),
-                                    Expanded(
-                                      child: Text(
-                                        item.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: isSelected
-                                              ? skin.highlightText
-                                              : skin.primaryText,
-                                          fontSize: skin.itemSize - 0.3,
-                                          fontWeight: isSelected
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          letterSpacing: isSelected ? 0.1 : 0.0,
-                                        ),
-                                      ),
-                                    ),
-                                    if (item.trailing != null &&
-                                        item.trailing!.isNotEmpty)
-                                      Container(
-                                        margin: const EdgeInsets.only(right: 3),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 5.5,
-                                          vertical: 1.5,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: isSelected
-                                              ? skin.highlightText
-                                                  .withValues(alpha: 0.20)
-                                              : skin.statusBarBg,
-                                          borderRadius: BorderRadius.circular(5),
-                                          border: Border.all(
-                                            color: isSelected
-                                                ? skin.highlightText
-                                                    .withValues(alpha: 0.25)
-                                                : skin.divider
-                                                    .withValues(alpha: 0.7),
-                                            width: 0.6,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          item.trailing!,
-                                          style: TextStyle(
-                                            color: isSelected
-                                                ? skin.highlightText
-                                                : skin.secondaryText,
-                                            fontSize: 9.2,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    if (item.hasChevron)
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 14.5,
-                                        color: isSelected
-                                            ? skin.highlightText
-                                            : skin.secondaryText
-                                                .withValues(alpha: 0.7),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                        // 纤细物理滚轮位置滑轨（Scroll Rail）
-                        if (items.length > 5)
-                          Positioned(
-                            right: 2.5,
-                            top: 8,
-                            bottom: 8,
-                            child: LayoutBuilder(
-                              builder: (context, constraints) {
-                                final trackH = constraints.maxHeight;
-                                final thumbH =
-                                    (trackH * (5 / items.length)).clamp(18.0, trackH);
-                                final ratio = items.length <= 1
-                                    ? 0.0
-                                    : selectedIdx / (items.length - 1);
-                                final thumbTop = (trackH - thumbH) * ratio;
-                                return Stack(
-                                  children: [
-                                    Container(
-                                      width: 2.2,
-                                      decoration: BoxDecoration(
-                                        color: skin.divider.withValues(alpha: 0.55),
-                                        borderRadius: BorderRadius.circular(2),
-                                      ),
-                                    ),
-                                    AnimatedPositioned(
-                                      duration: const Duration(milliseconds: 120),
-                                      curve: Curves.easeOutCubic,
-                                      top: thumbTop,
-                                      left: 0,
-                                      right: 0,
-                                      height: thumbH,
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          color: skin.accent.withValues(alpha: 0.85),
-                                          borderRadius: BorderRadius.circular(2),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              },
-                            ),
-                          ),
-                      ],
+                          );
+                        },
+                      ),
                     ),
-                  ),
-                ),
+                ],
               ),
-            ],
-          ),
-        ),
-        // 精致纵分割线
-        Container(
-          width: 0.8,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                skin.divider.withValues(alpha: 0.3),
-                skin.divider,
-                skin.divider.withValues(alpha: 0.3),
-              ],
             ),
           ),
         ),
-        // 右侧上下文智能预览 OLED 舞台
+        // 极淡竖向分隔丝线
+        Container(
+          width: 0.6,
+          color: skin.divider.withValues(alpha: 0.65),
+        ),
+        // 右半屏：无边框纯净光学预览舞台
         Expanded(
           flex: 9,
           child: _RightPreviewPane(skin: skin, controller: controller),
@@ -1610,28 +1544,22 @@ class _RightPreviewPane extends StatelessWidget {
     final page = controller.currentPage;
     Widget inner;
     Color glowColor = controller.playingAlbum.coverPrimary;
-    String stageLabel = 'NOW PLAYING';
 
     if (page == PodPageType.voiceMemos || page == PodPageType.voiceMemoDetail) {
       glowColor = skin.accent;
-      stageLabel = controller.isRecordingMemo ? 'RECORDING' : 'VOICE MEMOS';
       inner = _VoiceMemoPreviewPane(skin: skin, controller: controller);
     } else if (page == PodPageType.sourceAccounts ||
         page == PodPageType.subsonicSettings) {
       glowColor = skin.accent;
-      stageLabel = 'SUBSONIC';
       inner = _SubsonicStatusPreviewPane(skin: skin, controller: controller);
     } else if (page == PodPageType.appleMusicSettings) {
       glowColor = skin.accent;
-      stageLabel = 'MUSICKIT';
       inner = _AppleMusicPreviewPane(skin: skin, controller: controller);
     } else if (page == PodPageType.spotifySettings) {
       glowColor = skin.accent;
-      stageLabel = 'SPOTIFY';
       inner = _SpotifyPreviewPane(skin: skin, controller: controller);
     } else if (page == PodPageType.openSourceSettings) {
       glowColor = skin.accent;
-      stageLabel = 'OPEN LIBRARY';
       inner = _OpenSourcePreviewPane(skin: skin, controller: controller);
     } else if (page == PodPageType.skinPicker) {
       final skins = controller.skinController.skins;
@@ -1639,7 +1567,6 @@ class _RightPreviewPane extends StatelessWidget {
       if (idx >= 0 && idx < skins.length) {
         final previewSkin = skins[idx];
         glowColor = previewSkin.highlightBg;
-        stageLabel = 'SKIN STUDIO';
         inner = _SkinMiniDevicePreview(
           hostSkin: skin,
           previewSkin: previewSkin,
@@ -1647,13 +1574,11 @@ class _RightPreviewPane extends StatelessWidget {
         );
       } else {
         glowColor = skin.accent;
-        stageLabel = 'CUSTOM SKIN';
-        inner = _ContextMetricPreviewCard(
+        inner = _ContextPreviewGlyph(
           skin: skin,
-          icon: Icons.palette_rounded,
-          value: '.upskin',
-          title: '自定义皮肤包',
-          subtitle: '支持贴图、字体与配色',
+          icon: Icons.palette_outlined,
+          title: '自定义皮肤',
+          subtitle: '导入 .upskin 皮肤包',
         );
       }
     } else if (page == PodPageType.musicMenu) {
@@ -1662,8 +1587,9 @@ class _RightPreviewPane extends StatelessWidget {
           ? 0
           : controller.selectedIndex.clamp(0, items.length - 1);
       final title = items.isEmpty ? '' : items[idx].title;
-      stageLabel = 'LIBRARY';
-      glowColor = skin.highlightBg;
+      glowColor = title.contains('专辑')
+          ? controller.playingAlbum.coverPrimary
+          : skin.highlightBg;
       inner = _buildMusicContextPreview(title);
     } else if (page == PodPageType.settings) {
       final items = controller.currentItems();
@@ -1671,7 +1597,6 @@ class _RightPreviewPane extends StatelessWidget {
           ? 0
           : controller.selectedIndex.clamp(0, items.length - 1);
       final title = items.isEmpty ? '' : items[idx].title;
-      stageLabel = 'SYSTEM';
       glowColor = skin.accent;
       inner = _buildSettingsContextPreview(title);
     } else {
@@ -1682,53 +1607,37 @@ class _RightPreviewPane extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 柔和环境弥散底光
+        // 柔和弥散底光（切换焦点时丝滑变色）
         AnimatedContainer(
-          duration: const Duration(milliseconds: 280),
+          duration: const Duration(milliseconds: 380),
           curve: Curves.easeOutCubic,
           decoration: BoxDecoration(
             gradient: RadialGradient(
-              center: const Alignment(0.0, -0.05),
-              radius: 0.92,
+              center: const Alignment(0.0, -0.08),
+              radius: 0.90,
               colors: [
-                glowColor.withValues(alpha: isLight ? 0.14 : 0.22),
+                glowColor.withValues(alpha: isLight ? 0.16 : 0.24),
                 skin.screenBg.withValues(alpha: 0.0),
               ],
-              stops: const [0.0, 1.0],
             ),
           ),
         ),
-        // 右上角精密 OLED 副屏标签
-        Positioned(
-          top: 6,
-          right: 10,
-          child: Text(
-            stageLabel,
-            style: TextStyle(
-              color: skin.secondaryText.withValues(alpha: 0.58),
-              fontSize: 8.0,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.0,
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOutBack,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, anim) => FadeTransition(
+            opacity: anim,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.90, end: 1.0).animate(anim),
+              child: child,
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 190),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.94, end: 1.0).animate(anim),
-                child: child,
-              ),
+          child: KeyedSubtree(
+            key: ValueKey(
+              'preview-${page.name}-${controller.selectedIndex}-${controller.activeSource.name}-${controller.playingAlbum.id}',
             ),
-            child: KeyedSubtree(
-              key: ValueKey('preview-${page.name}-${controller.selectedIndex}-${controller.activeSource.name}-${controller.playingAlbum.id}'),
-              child: inner,
-            ),
+            child: inner,
           ),
         ),
       ],
@@ -1736,53 +1645,49 @@ class _RightPreviewPane extends StatelessWidget {
   }
 
   Widget _buildMusicContextPreview(String title) {
-    final adapter = controller.activeAdapter;
     if (title.contains('播放列表')) {
-      return _ContextMetricPreviewCard(
+      return _ContextPreviewGlyph(
         skin: skin,
         icon: Icons.queue_music_rounded,
-        value: 'LIST',
         title: '播放列表',
-        subtitle: '${controller.activeSource.label} 独立维护',
+        subtitle: controller.activeSource.label,
       );
     }
     if (title.contains('艺术家')) {
-      return _ContextMetricPreviewCard(
+      return _ContextPreviewGlyph(
         skin: skin,
-        icon: Icons.person_rounded,
-        value: 'ARTIST',
-        title: '艺术家索引',
-        subtitle: '按创作者浏览作品',
+        icon: Icons.person_outline_rounded,
+        title: '艺术家',
+        subtitle: '按创作者浏览',
       );
     }
     if (title.contains('专辑')) {
       return _VinylArtworkPreviewStage(skin: skin, controller: controller);
     }
     if (title.contains('歌曲')) {
-      return _ContextMetricPreviewCard(
+      return _ContextPreviewGlyph(
         skin: skin,
         icon: Icons.music_note_rounded,
-        value: 'HI-FI',
         title: '全部歌曲',
-        subtitle: controller.playingTrack?.format.toUpperCase() ?? 'LOSSLESS',
+        subtitle: controller.playingTrack?.format.toUpperCase() ?? '无损音频',
       );
     }
     if (title.contains('文件夹')) {
-      return _ContextMetricPreviewCard(
+      return _ContextPreviewGlyph(
         skin: skin,
-        icon: Icons.folder_rounded,
-        value: adapter.getCapabilities().supportsFolderBrowse ? 'DIR' : 'N/A',
-        title: '本地目录',
-        subtitle: '直读无损目录层级',
+        icon: Icons.folder_open_rounded,
+        title: '文件夹',
+        subtitle: controller.activeAdapter.getCapabilities().supportsFolderBrowse
+            ? '按目录浏览'
+            : '当前音源不支持',
       );
     }
     if (title.contains('切换音源')) {
-      return _ContextMetricPreviewCard(
+      return _ContextPreviewGlyph(
         skin: skin,
         icon: controller.activeSource.icon,
-        value: controller.activeSource.badge,
         title: controller.activeSource.label,
-        subtitle: '曲库/队列/进度完全隔离',
+        subtitle: '独立曲库与队列',
       );
     }
     return _VinylArtworkPreviewStage(skin: skin, controller: controller);
@@ -1798,44 +1703,40 @@ class _RightPreviewPane extends StatelessWidget {
     }
     if (title.contains('触觉') || title.contains('全屏')) {
       final hw = controller.skinController.hardwareFullScreenMode;
-      return _ContextMetricPreviewCard(
+      return _ContextPreviewGlyph(
         skin: skin,
         icon: Icons.vibration_rounded,
-        value: hw ? 'FULL' : 'DUAL',
-        title: hw ? '开发板全屏模式' : '双屏虚拟转盘',
-        subtitle: 'Click Wheel · 线性马达',
+        title: hw ? '全屏硬件模式' : '虚拟转盘模式',
+        subtitle: '触觉与灵敏度',
       );
     }
     if (title.contains('播放设置')) {
-      return _ContextMetricPreviewCard(
+      return _ContextPreviewGlyph(
         skin: skin,
-        icon: Icons.bedtime_rounded,
-        value: controller.sleepTimerLabel,
-        title: '睡眠与输出',
-        subtitle: '倍速 ${controller.speed.toStringAsFixed(1)}x',
+        icon: Icons.bedtime_outlined,
+        title: '播放设置',
+        subtitle: '睡眠定时 · ${controller.sleepTimerLabel}',
       );
     }
     if (title.contains('音源')) {
-      return _ContextMetricPreviewCard(
+      return _ContextPreviewGlyph(
         skin: skin,
-        icon: Icons.cloud_done_rounded,
-        value: '7 SRC',
-        title: '多音源配置',
-        subtitle: 'Navidrome · Spotify · AM',
+        icon: Icons.cloud_outlined,
+        title: '音源账号',
+        subtitle: '服务器与授权管理',
       );
     }
-    return _ContextMetricPreviewCard(
+    return _ContextPreviewGlyph(
       skin: skin,
-      icon: Icons.memory_rounded,
-      value: 'RK3566',
+      icon: Icons.info_outline_rounded,
       title: 'UltraPod-Lite',
-      subtitle: 'v1.1 · Precision Audio',
+      subtitle: '纯净复古随身听',
     );
   }
 }
 
-/// 3D 微露黑胶盘唱片机舞台（带封面高光、黑胶同心纹路、磨砂铭牌与进度细条）
-class _VinylArtworkPreviewStage extends StatelessWidget {
+/// 真实旋转黑胶唱片舞台（播放中持续 360° 旋转并呈现动态扇形高光，暂停时优雅归位）
+class _VinylArtworkPreviewStage extends StatefulWidget {
   final SkinModel skin;
   final PodController controller;
 
@@ -1845,58 +1746,111 @@ class _VinylArtworkPreviewStage extends StatelessWidget {
   });
 
   @override
+  State<_VinylArtworkPreviewStage> createState() =>
+      _VinylArtworkPreviewStageState();
+}
+
+class _VinylArtworkPreviewStageState extends State<_VinylArtworkPreviewStage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spinCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _spinCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 12),
+    );
+    if (widget.controller.isPlaying) {
+      _spinCtrl.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _VinylArtworkPreviewStage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller.isPlaying && !_spinCtrl.isAnimating) {
+      _spinCtrl.repeat();
+    } else if (!widget.controller.isPlaying && _spinCtrl.isAnimating) {
+      _spinCtrl.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _spinCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final skin = widget.skin;
+    final controller = widget.controller;
     final album = controller.playingAlbum;
-    final isLight = skin.screenBg.computeLuminance() > 0.5;
+    final isPlaying = controller.isPlaying;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          // 封面 + 侧探黑胶唱片组合
           SizedBox(
-            width: 118,
-            height: 92,
+            width: 126,
+            height: 98,
             child: Stack(
               alignment: Alignment.centerLeft,
               children: [
-                // 右侧微露黑胶唱片
-                Positioned(
-                  right: 2,
-                  child: Container(
-                    width: 82,
-                    height: 82,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          album.coverPrimary,
-                          album.coverSecondary,
-                          const Color(0xFF141519),
-                          const Color(0xFF23252D),
-                          const Color(0xFF0E0F12),
-                        ],
-                        stops: const [0.0, 0.24, 0.26, 0.65, 1.0],
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.45),
-                          blurRadius: 10,
-                          offset: const Offset(3, 4),
-                        ),
-                      ],
-                    ),
-                    child: Center(
+                // 播放时滑出并持续旋转的立体黑胶唱片
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 360),
+                  curve: Curves.easeOutBack,
+                  right: isPlaying ? 0 : 22,
+                  child: AnimatedBuilder(
+                    animation: _spinCtrl,
+                    builder: (context, _) => Transform.rotate(
+                      angle: _spinCtrl.value * 2 * math.pi,
                       child: Container(
-                        width: 9,
-                        height: 9,
+                        width: 86,
+                        height: 86,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: skin.screenBg,
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.35),
-                            width: 0.8,
+                          gradient: SweepGradient(
+                            colors: const [
+                              Color(0xFF141519),
+                              Color(0xFF2D313B),
+                              Color(0xFF111216),
+                              Color(0xFF292D36),
+                              Color(0xFF141519),
+                            ],
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.42),
+                              blurRadius: 12,
+                              offset: const Offset(3, 5),
+                            ),
+                          ],
+                        ),
+                        child: Center(
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                colors: [album.coverPrimary, album.coverSecondary],
+                              ),
+                            ),
+                            child: Center(
+                              child: Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: skin.screenBg,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -1904,69 +1858,35 @@ class _VinylArtworkPreviewStage extends StatelessWidget {
                   ),
                 ),
                 // 前景实体专辑封套
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: isLight ? 0.55 : 0.16),
-                      width: 1.0,
-                    ),
-                  ),
-                  child: _AlbumArtBox(
-                    album: album,
-                    size: 86,
-                    cacheManager: controller.artworkCache,
-                  ),
+                _AlbumArtBox(
+                  album: album,
+                  size: 92,
+                  cacheManager: controller.artworkCache,
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 10),
-          // 磨砂玻璃曲目信息铭牌
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-            decoration: BoxDecoration(
-              color: skin.statusBarBg.withValues(alpha: isLight ? 0.78 : 0.72),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: skin.divider.withValues(alpha: 0.85),
-                width: 0.7,
-              ),
+          const SizedBox(height: 14),
+          Text(
+            album.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: skin.primaryText,
+              fontSize: 12.2,
+              fontWeight: FontWeight.w700,
             ),
-            child: Column(
-              children: [
-                Text(
-                  album.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: skin.primaryText,
-                    fontSize: 11.2,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 1.5),
-                Text(
-                  album.artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: skin.secondaryText,
-                    fontSize: 9.6,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(2),
-                  child: LinearProgressIndicator(
-                    value: controller.progress,
-                    minHeight: 2.5,
-                    backgroundColor: skin.divider,
-                    valueColor: AlwaysStoppedAnimation<Color>(skin.accent),
-                  ),
-                ),
-              ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            album.artist,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: skin.secondaryText,
+              fontSize: 10.2,
             ),
           ),
         ],
@@ -1975,18 +1895,16 @@ class _VinylArtworkPreviewStage extends StatelessWidget {
   }
 }
 
-/// 右侧高定上下文指标预览卡片
-class _ContextMetricPreviewCard extends StatelessWidget {
+/// 极简无边框光环预览（清爽呈现图标 + 标题 + 一行淡字，零套娃方框与英文词组）
+class _ContextPreviewGlyph extends StatelessWidget {
   final SkinModel skin;
   final IconData icon;
-  final String value;
   final String title;
   final String subtitle;
 
-  const _ContextMetricPreviewCard({
+  const _ContextPreviewGlyph({
     required this.skin,
     required this.icon,
-    required this.value,
     required this.title,
     required this.subtitle,
   });
@@ -1995,85 +1913,52 @@ class _ContextMetricPreviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isLight = skin.screenBg.computeLuminance() > 0.5;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 56,
-            height: 56,
+            width: 72,
+            height: 72,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
+              shape: BoxShape.circle,
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
                   skin.accent.withValues(alpha: isLight ? 0.16 : 0.24),
-                  skin.highlightBg.withValues(alpha: isLight ? 0.10 : 0.14),
+                  skin.highlightBg.withValues(alpha: isLight ? 0.08 : 0.12),
                 ],
-              ),
-              border: Border.all(
-                color: skin.accent.withValues(alpha: 0.42),
-                width: 1.1,
               ),
               boxShadow: [
                 BoxShadow(
                   color: skin.accent.withValues(alpha: 0.16),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
                 ),
               ],
             ),
-            child: Icon(icon, size: 28, color: skin.accent),
+            child: Icon(icon, size: 34, color: skin.accent),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
           Text(
-            value,
+            title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: skin.primaryText,
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-              fontFeatures: const [FontFeature.tabularFigures()],
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 4),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            decoration: BoxDecoration(
-              color: skin.statusBarBg.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: skin.divider.withValues(alpha: 0.8),
-                width: 0.7,
-              ),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: skin.primaryText,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 1.5),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: skin.secondaryText,
-                    fontSize: 8.8,
-                  ),
-                ),
-              ],
+          const SizedBox(height: 3),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: skin.secondaryText,
+              fontSize: 10.2,
             ),
           ),
         ],
@@ -2082,7 +1967,7 @@ class _ContextMetricPreviewCard extends StatelessWidget {
   }
 }
 
-/// 皮肤选择器右侧惊艳预览：实时渲染微缩版 UltraPod 机身效果图（含屏幕高亮条与转盘）
+/// 极简 3D 迷你机身皮肤海报（转动转盘切换皮肤时实时变色并带优雅侧倾透视）
 class _SkinMiniDevicePreview extends StatelessWidget {
   final SkinModel hostSkin;
   final SkinModel previewSkin;
@@ -2097,143 +1982,129 @@ class _SkinMiniDevicePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 74,
-            height: 118,
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [previewSkin.chassisHighlight, previewSkin.chassis],
-              ),
-              border: Border.all(
-                color: previewSkin.chassisBorder,
-                width: 1.3,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.36),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
+          Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, 0.0022)
+              ..rotateY(-0.18)
+              ..rotateZ(-0.025),
+            child: Container(
+              width: 78,
+              height: 126,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [previewSkin.chassisHighlight, previewSkin.chassis],
                 ),
-              ],
-            ),
-            child: Column(
-              children: [
-                // 微缩屏幕
-                Expanded(
-                  flex: 48,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: previewSkin.screenBg,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: previewSkin.divider,
-                        width: 0.7,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.38),
+                    blurRadius: 18,
+                    offset: const Offset(6, 10),
+                  ),
+                ],
+              ),
+              child: Column(
+                children: [
+                  Expanded(
+                    flex: 48,
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: previewSkin.screenBg,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            height: 8,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(3),
+                              gradient: LinearGradient(
+                                colors: [
+                                  previewSkin.highlightBg,
+                                  previewSkin.highlightBgBottom,
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Container(
+                            height: 4,
+                            width: 36,
+                            decoration: BoxDecoration(
+                              color: previewSkin.secondaryText
+                                  .withValues(alpha: 0.42),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                          const SizedBox(height: 3.5),
+                          Container(
+                            height: 4,
+                            width: 24,
+                            decoration: BoxDecoration(
+                              color: previewSkin.accent.withValues(alpha: 0.85),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          height: 8,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(2.5),
-                            gradient: LinearGradient(
-                              colors: [
-                                previewSkin.highlightBg,
-                                previewSkin.highlightBgBottom,
-                              ],
+                  ),
+                  const SizedBox(height: 7),
+                  Expanded(
+                    flex: 52,
+                    child: Center(
+                      child: Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: previewSkin.wheelSurface,
+                        ),
+                        child: Center(
+                          child: Container(
+                            width: 16,
+                            height: 16,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: previewSkin.wheelCenter,
                             ),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Container(
-                          height: 4,
-                          width: 38,
-                          decoration: BoxDecoration(
-                            color: previewSkin.secondaryText.withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Container(
-                          height: 4,
-                          width: 28,
-                          decoration: BoxDecoration(
-                            color: previewSkin.accent.withValues(alpha: 0.8),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                // 微缩转盘
-                Expanded(
-                  flex: 52,
-                  child: Center(
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: previewSkin.wheelSurface,
-                        border: Border.all(
-                          color: previewSkin.chassisBorder,
-                          width: 0.8,
-                        ),
-                      ),
-                      child: Center(
-                        child: Container(
-                          width: 15,
-                          height: 15,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: previewSkin.wheelCenter,
-                          ),
-                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Text(
             previewSkin.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: hostSkin.primaryText,
-              fontSize: 10.2,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 3),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
-            decoration: BoxDecoration(
-              color: (isActive ? hostSkin.accent : hostSkin.divider)
-                  .withValues(alpha: isActive ? 0.20 : 0.45),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              isActive ? '● 当前启用' : '中心键切换',
-              style: TextStyle(
-                color: isActive ? hostSkin.accent : hostSkin.secondaryText,
-                fontSize: 8.6,
-                fontWeight: FontWeight.w700,
-              ),
+          const SizedBox(height: 2),
+          Text(
+            isActive ? '当前使用' : '按中心键切换',
+            style: TextStyle(
+              color: isActive ? hostSkin.accent : hostSkin.secondaryText,
+              fontSize: 9.6,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ],
