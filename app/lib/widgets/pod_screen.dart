@@ -211,10 +211,11 @@ class PodScreen extends StatelessWidget {
                           color: skin.highlightText,
                         ),
                         const SizedBox(width: 4),
-                        Icon(
-                          Icons.battery_charging_full,
-                          size: 13,
-                          color: skin.highlightText,
+                        _MiniBatteryGlyph(
+                          primaryColor: skin.highlightText,
+                          secondaryColor: skin.highlightText.withValues(alpha: 0.78),
+                          accentColor: skin.accent,
+                          charging: true,
                         ),
                       ],
                     ),
@@ -1368,7 +1369,7 @@ class _RightPreviewPane extends StatelessWidget {
         glowColor = skin.accent;
         inner = _ContextPreviewGlyph(
           skin: skin,
-          icon: Icons.palette_outlined,
+          kind: PodGlyphKind.palette,
           title: '自定义皮肤',
           subtitle: '导入 .upskin 皮肤包',
         );
@@ -1383,6 +1384,14 @@ class _RightPreviewPane extends StatelessWidget {
           ? controller.playingAlbum.coverPrimary
           : skin.highlightBg;
       inner = _buildMusicContextPreview(title);
+    } else if (page == PodPageType.libraryManage) {
+      final items = controller.currentItems();
+      final idx = items.isEmpty
+          ? 0
+          : controller.selectedIndex.clamp(0, items.length - 1);
+      final title = items.isEmpty ? '' : items[idx].title;
+      glowColor = skin.accent;
+      inner = _buildLibraryManagePreview(title);
     } else if (page == PodPageType.settings) {
       final items = controller.currentItems();
       final idx = items.isEmpty
@@ -1427,7 +1436,7 @@ class _RightPreviewPane extends StatelessWidget {
           ),
           child: KeyedSubtree(
             key: ValueKey(
-              'preview-${page.name}-${controller.selectedIndex}-${controller.activeSource.name}-${controller.playingAlbum.id}',
+              'preview-${page.name}-${controller.selectedIndex}-${controller.activeSource.name}-${controller.playingAlbum.id}-${controller.repeatMode.name}-${controller.speed.toStringAsFixed(1)}-${controller.skinController.hardwareFullScreenMode}',
             ),
             child: inner,
           ),
@@ -1440,7 +1449,7 @@ class _RightPreviewPane extends StatelessWidget {
     if (title.contains('播放列表')) {
       return _ContextPreviewGlyph(
         skin: skin,
-        icon: Icons.queue_music_rounded,
+        kind: PodGlyphKind.playlists,
         title: '播放列表',
         subtitle: controller.activeSource.label,
       );
@@ -1448,7 +1457,7 @@ class _RightPreviewPane extends StatelessWidget {
     if (title.contains('艺术家')) {
       return _ContextPreviewGlyph(
         skin: skin,
-        icon: Icons.person_outline_rounded,
+        kind: PodGlyphKind.artists,
         title: '艺术家',
         subtitle: '按创作者浏览',
       );
@@ -1459,25 +1468,15 @@ class _RightPreviewPane extends StatelessWidget {
     if (title.contains('歌曲')) {
       return _ContextPreviewGlyph(
         skin: skin,
-        icon: Icons.music_note_rounded,
+        kind: PodGlyphKind.songs,
         title: '全部歌曲',
         subtitle: controller.playingTrack?.format.toUpperCase() ?? '无损音频',
-      );
-    }
-    if (title.contains('文件夹')) {
-      return _ContextPreviewGlyph(
-        skin: skin,
-        icon: Icons.folder_open_rounded,
-        title: '文件夹',
-        subtitle: controller.activeAdapter.getCapabilities().supportsFolderBrowse
-            ? '按目录浏览'
-            : '当前音源不支持',
       );
     }
     if (title.contains('切换音源')) {
       return _ContextPreviewGlyph(
         skin: skin,
-        icon: controller.activeSource.icon,
+        kind: PodGlyphKind.sources,
         title: controller.activeSource.label,
         subtitle: '独立曲库与队列',
       );
@@ -1485,12 +1484,47 @@ class _RightPreviewPane extends StatelessWidget {
     if (title.contains('曲库管理')) {
       return _ContextPreviewGlyph(
         skin: skin,
-        icon: Icons.folder_open_rounded,
+        kind: PodGlyphKind.libraryManage,
         title: '曲库管理',
         subtitle: '文件夹 · 队列 · 导入',
       );
     }
     return _VinylArtworkPreviewStage(skin: skin, controller: controller);
+  }
+
+  Widget _buildLibraryManagePreview(String title) {
+    if (title.contains('文件夹')) {
+      return _ContextPreviewGlyph(
+        skin: skin,
+        kind: PodGlyphKind.folders,
+        title: '文件夹',
+        subtitle: controller.activeAdapter.getCapabilities().supportsFolderBrowse
+            ? '按目录浏览'
+            : '当前音源不支持',
+      );
+    }
+    if (title.contains('播放队列')) {
+      return _ContextPreviewGlyph(
+        skin: skin,
+        kind: PodGlyphKind.playlists,
+        title: '播放队列',
+        subtitle: '${controller.playbackState.queue.length} 首待播',
+      );
+    }
+    if (title.contains('Navidrome') || title.contains('远程')) {
+      return _ContextPreviewGlyph(
+        skin: skin,
+        kind: PodGlyphKind.server,
+        title: '远程曲库',
+        subtitle: '同步与服务器配置',
+      );
+    }
+    return _ContextPreviewGlyph(
+      skin: skin,
+      kind: PodGlyphKind.libraryManage,
+      title: '曲库管理',
+      subtitle: controller.activeSource.label,
+    );
   }
 
   Widget _buildSettingsContextPreview(String title) {
@@ -1501,36 +1535,63 @@ class _RightPreviewPane extends StatelessWidget {
         isActive: true,
       );
     }
-    if (title.contains('触觉') || title.contains('全屏')) {
-      final hw = controller.skinController.hardwareFullScreenMode;
-      return _ContextPreviewGlyph(
-        skin: skin,
-        icon: Icons.vibration_rounded,
-        title: hw ? '全屏硬件模式' : '虚拟转盘模式',
-        subtitle: '触觉与灵敏度',
-      );
-    }
-    if (title.contains('播放设置')) {
-      return _ContextPreviewGlyph(
-        skin: skin,
-        icon: Icons.bedtime_outlined,
-        title: '播放设置',
-        subtitle: '睡眠定时 · ${controller.sleepTimerLabel}',
-      );
-    }
     if (title.contains('音源')) {
       return _ContextPreviewGlyph(
         skin: skin,
-        icon: Icons.cloud_outlined,
+        kind: PodGlyphKind.cloud,
         title: '音源账号',
         subtitle: '服务器与授权管理',
       );
     }
+    if (title.contains('开发板') || title.contains('全屏') || title.contains('触觉')) {
+      final hw = controller.skinController.hardwareFullScreenMode;
+      return _ContextPreviewGlyph(
+        skin: skin,
+        kind: PodGlyphKind.hardwareMode,
+        title: hw ? '开发板全屏模式' : '虚拟转盘模式',
+        subtitle: hw ? '实体圆环驱动' : '双屏触控交互',
+      );
+    }
+    if (title.contains('循环')) {
+      final mode = controller.repeatMode;
+      final variant = switch (mode) {
+        RepeatMode.sequential => 0,
+        RepeatMode.repeatAll => 1,
+        RepeatMode.repeatOne => 2,
+        RepeatMode.shuffle => 3,
+      };
+      return _ContextPreviewGlyph(
+        skin: skin,
+        kind: PodGlyphKind.repeatMode,
+        repeatVariant: variant,
+        title: mode.label,
+        subtitle: '点击或回车切换',
+      );
+    }
+    if (title.contains('倍速')) {
+      return _ContextPreviewGlyph(
+        skin: skin,
+        kind: PodGlyphKind.speed,
+        speedValue: controller.speed,
+        title: '${controller.speed.toStringAsFixed(1)}x',
+        subtitle: controller.activeCapabilities.supportsPlaybackSpeed
+            ? '播放倍速调节'
+            : '当前音源不支持',
+      );
+    }
+    if (title.contains('睡眠')) {
+      return _ContextPreviewGlyph(
+        skin: skin,
+        kind: PodGlyphKind.sleepTimer,
+        title: '睡眠定时',
+        subtitle: controller.sleepTimerLabel,
+      );
+    }
     return _ContextPreviewGlyph(
       skin: skin,
-      icon: Icons.info_outline_rounded,
-      title: 'UltraPod-Lite',
-      subtitle: '纯净复古随身听',
+      kind: PodGlyphKind.settings,
+      title: '系统设置',
+      subtitle: 'UltraPod-Lite',
     );
   }
 }
@@ -1702,42 +1763,40 @@ class _VinylArtworkPreviewStageState extends State<_VinylArtworkPreviewStage>
   }
 }
 
-/// 极简无边框光环预览（清爽呈现图标 + 标题 + 一行淡字，零套娃方框与英文词组）
+/// 极简悬空线条预览（全套自研 PodGlyph，无灰色圆圈套娃与默认 Material 杂乱图标）
 class _ContextPreviewGlyph extends StatelessWidget {
   final SkinModel skin;
-  final IconData icon;
+  final PodGlyphKind kind;
   final String title;
   final String subtitle;
+  final double speedValue;
+  final int repeatVariant;
 
   const _ContextPreviewGlyph({
     required this.skin,
-    required this.icon,
+    required this.kind,
     required this.title,
     required this.subtitle,
+    this.speedValue = 1.0,
+    this.repeatVariant = 0,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isLight = skin.screenBg.computeLuminance() > 0.5;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: skin.statusBarBg,
-              border: Border.all(
-                color: skin.divider.withValues(alpha: isLight ? 0.9 : 0.8),
-                width: 0.9,
-              ),
-            ),
-            child: Icon(icon, size: 30, color: skin.primaryText),
+          PodGlyph(
+            kind: kind,
+            size: 66,
+            skin: skin,
+            emphasized: true,
+            speedValue: speedValue,
+            repeatVariant: repeatVariant,
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Text(
             title,
             maxLines: 1,
@@ -1993,10 +2052,14 @@ class _VoiceMemoPreviewPane extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              isPlayingThis ? Icons.graphic_eq : Icons.audiotrack_outlined,
-              size: 30,
-              color: isPlayingThis ? skin.accent : skin.primaryText,
+            PodGlyph(
+              kind: isPlayingThis
+                  ? PodGlyphKind.nowPlaying
+                  : PodGlyphKind.voiceMemos,
+              size: 40,
+              skin: skin,
+              emphasized: true,
+              isPlaying: isPlayingThis,
             ),
             const SizedBox(height: 6),
             Text(
@@ -2052,7 +2115,12 @@ class _VoiceMemoPreviewPane extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.mic_none, size: 44, color: skin.primaryText),
+            PodGlyph(
+              kind: PodGlyphKind.voiceMemos,
+              size: 56,
+              skin: skin,
+              emphasized: true,
+            ),
             const SizedBox(height: 10),
             Text(
               '语音备忘录',
@@ -3499,22 +3567,11 @@ class _SubsonicStatusPreviewPane extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              color: skin.accent.withValues(alpha: 0.14),
-              border: Border.all(
-                color: skin.accent.withValues(alpha: 0.35),
-                width: 1.2,
-              ),
-            ),
-            child: Icon(
-              Icons.dns_rounded,
-              size: 28,
-              color: skin.accent,
-            ),
+          PodGlyph(
+            kind: PodGlyphKind.server,
+            size: 58,
+            skin: skin,
+            emphasized: true,
           ),
           const SizedBox(height: 8),
           Text(
@@ -3608,18 +3665,11 @@ class _AppleMusicPreviewPane extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              color: skin.accent.withValues(alpha: 0.14),
-              border: Border.all(
-                color: skin.accent.withValues(alpha: 0.35),
-                width: 1.2,
-              ),
-            ),
-            child: Icon(Icons.music_note_rounded, size: 26, color: skin.accent),
+          PodGlyph(
+            kind: PodGlyphKind.appleMusic,
+            size: 56,
+            skin: skin,
+            emphasized: true,
           ),
           const SizedBox(height: 8),
           Text(
@@ -3706,18 +3756,11 @@ class _SpotifyPreviewPane extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              color: skin.accent.withValues(alpha: 0.14),
-              border: Border.all(
-                color: skin.accent.withValues(alpha: 0.35),
-                width: 1.2,
-              ),
-            ),
-            child: Icon(Icons.graphic_eq_rounded, size: 26, color: skin.accent),
+          PodGlyph(
+            kind: PodGlyphKind.spotify,
+            size: 56,
+            skin: skin,
+            emphasized: true,
           ),
           const SizedBox(height: 8),
           Text(
@@ -3812,18 +3855,11 @@ class _OpenSourcePreviewPane extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              color: skin.accent.withValues(alpha: 0.14),
-              border: Border.all(
-                color: skin.accent.withValues(alpha: 0.35),
-                width: 1.2,
-              ),
-            ),
-            child: Icon(target.icon, size: 26, color: skin.accent),
+          PodGlyph(
+            kind: PodGlyphKind.openArchive,
+            size: 56,
+            skin: skin,
+            emphasized: true,
           ),
           const SizedBox(height: 8),
           Text(
