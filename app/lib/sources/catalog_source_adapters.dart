@@ -113,6 +113,7 @@ class LocalAudioSourceAdapter extends AudioSourceAdapter {
       folder: 'Music/Synthwave',
       primary: const Color(0xFF1E3A8A),
       secondary: const Color(0xFF38BDF8),
+      artworkPath: 'asset:assets/covers/midnight_analog.jpg',
       titles: const [
         'Neon Walkman',
         'Click Wheel Dreams',
@@ -235,6 +236,7 @@ List<TrackModel> _makeAlbumTracks({
   required Color secondary,
   required List<String> titles,
   String? folder,
+  String? artworkPath,
 }) {
   return List.generate(titles.length, (i) {
     return TrackModel(
@@ -247,6 +249,7 @@ List<TrackModel> _makeAlbumTracks({
       trackNumber: i + 1,
       duration: Duration(seconds: 185 + i * 24),
       folderPath: folder,
+      artworkPath: artworkPath,
       coverPrimary: primary,
       coverSecondary: secondary,
       lyrics: '[00:00.00]${titles[i]} — $artist\n'

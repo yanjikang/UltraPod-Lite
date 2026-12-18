@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import '../models/audio_models.dart';
 import 'artwork_disk_store_stub.dart'
@@ -136,6 +137,21 @@ class ArtworkCacheManager {
         key.startsWith('http://') || key.startsWith('https://');
 
     if (!isRemote) {
+      if (key.startsWith('asset:')) {
+        try {
+          final assetPath = key.substring('asset:'.length).trim();
+          final byteData = await rootBundle.load(assetPath);
+          final data = byteData.buffer.asUint8List(
+            byteData.offsetInBytes,
+            byteData.lengthInBytes,
+          );
+          if (data.isNotEmpty) {
+            putInMemory(key, data);
+            return data;
+          }
+        } catch (_) {}
+        return null;
+      }
       if (key.startsWith('data:')) {
         try {
           final data = UriData.parse(key).contentAsBytes();
