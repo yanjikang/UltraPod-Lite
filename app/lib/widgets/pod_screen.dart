@@ -7,6 +7,7 @@ import '../core/audio/lrc_parser.dart';
 import '../core/input/pod_input_bus.dart';
 import '../core/navigation/pod_state.dart';
 import '../core/skin/skin_model.dart';
+import 'home_app_icons.dart';
 
 /// UltraPod 风格上半屏视图：Edge-to-Edge 贴边屏幕、全幅封面播放页与分屏菜单
 class PodScreen extends StatelessWidget {
@@ -726,37 +727,37 @@ class _HomeCarouselView extends StatelessWidget {
     _HomeAppMeta(
       title: '音乐',
       subtitle: '曲库与音源',
-      icon: Icons.music_note_rounded,
-      colorTop: Color(0xFFFF5263),
-      colorBottom: Color(0xFFA8122E),
+      kind: HomeAppIconKind.music,
+      colorTop: Color(0xFFB5414F),
+      colorBottom: Color(0xFF4A131C),
     ),
     _HomeAppMeta(
       title: 'Album Flow',
       subtitle: '3D 专辑封面流',
-      icon: Icons.amp_stories_rounded,
-      colorTop: Color(0xFF5694FF),
-      colorBottom: Color(0xFF1D4ED8),
+      kind: HomeAppIconKind.albumFlow,
+      colorTop: Color(0xFF3E689E),
+      colorBottom: Color(0xFF102242),
     ),
     _HomeAppMeta(
       title: '语音备忘录',
       subtitle: 'Voice Memos',
-      icon: Icons.mic_rounded,
-      colorTop: Color(0xFFFF9F2E),
-      colorBottom: Color(0xFFC95A06),
+      kind: HomeAppIconKind.voiceMemos,
+      colorTop: Color(0xFFD67B3A),
+      colorBottom: Color(0xFF4F2009),
     ),
     _HomeAppMeta(
       title: '正在播放',
       subtitle: 'Now Playing',
-      icon: Icons.graphic_eq_rounded,
-      colorTop: Color(0xFF2EE6CE),
-      colorBottom: Color(0xFF0F766E),
+      kind: HomeAppIconKind.nowPlaying,
+      colorTop: Color(0xFF288E89),
+      colorBottom: Color(0xFF07282C),
     ),
     _HomeAppMeta(
       title: '设置',
       subtitle: '皮肤与系统',
-      icon: Icons.tune_rounded,
-      colorTop: Color(0xFF9EA5B5),
-      colorBottom: Color(0xFF474E5E),
+      kind: HomeAppIconKind.settings,
+      colorTop: Color(0xFF6B717E),
+      colorBottom: Color(0xFF1A1C22),
     ),
   ];
 
@@ -1010,14 +1011,14 @@ class _HomeCarouselView extends StatelessWidget {
 class _HomeAppMeta {
   final String title;
   final String subtitle;
-  final IconData icon;
+  final HomeAppIconKind kind;
   final Color colorTop;
   final Color colorBottom;
 
   const _HomeAppMeta({
     required this.title,
     required this.subtitle,
-    required this.icon,
+    required this.kind,
     required this.colorTop,
     required this.colorBottom,
   });
@@ -1036,104 +1037,58 @@ class _HomeAppTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(25);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 96,
-          height: 96,
-          decoration: BoxDecoration(
+    final radius = BorderRadius.circular(24);
+    return Container(
+      width: 104,
+      height: 104,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isFocused ? 0.56 : 0.34),
+            blurRadius: isFocused ? 28 : 12,
+            offset: Offset(0, isFocused ? 14 : 6),
+          ),
+          BoxShadow(
+            color: meta.colorTop.withValues(alpha: isFocused ? 0.30 : 0.0),
+            blurRadius: 24,
+            spreadRadius: isFocused ? -2 : 0,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipRRect(
             borderRadius: radius,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [meta.colorTop, meta.colorBottom],
+            child: HomeAppIconArtwork(
+              kind: meta.kind,
+              size: 104,
             ),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: isFocused ? 0.48 : 0.16),
-              width: isFocused ? 1.4 : 0.9,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: meta.colorBottom.withValues(alpha: isFocused ? 0.58 : 0.22),
-                blurRadius: isFocused ? 28 : 10,
-                spreadRadius: isFocused ? 1 : 0,
-                offset: const Offset(0, 11),
-              ),
-              BoxShadow(
-                color: meta.colorTop.withValues(alpha: isFocused ? 0.28 : 0.0),
-                blurRadius: 18,
-                offset: const Offset(0, -3),
-              ),
-            ],
           ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              // 顶部拟物玻璃斜切高光层
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: 48,
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(23),
-                      bottom: Radius.elliptical(52, 13),
-                    ),
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.white.withValues(alpha: 0.36),
-                        Colors.white.withValues(alpha: 0.02),
-                      ],
-                    ),
-                  ),
+          // 极克制的 1px CNC 金属倒角边缘内高光（无廉价白盖子）
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: isFocused ? 0.24 : 0.10),
+                  width: 0.9,
                 ),
               ),
-              Icon(
-                meta.icon,
-                size: 46,
-                color: Colors.white,
-                shadows: [
-                  Shadow(
-                    color: Colors.black.withValues(alpha: 0.28),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              // 每次聚焦时斜向掠过的清透流光
-              if (isFocused)
-                Positioned.fill(
-                  child: _SpecularSheen(
-                    trigger: focusTrigger,
-                    borderRadius: radius,
-                    intensity: 0.44,
-                    duration: const Duration(milliseconds: 580),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Container(
-          width: 72,
-          height: 8,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            gradient: RadialGradient(
-              colors: [
-                meta.colorTop.withValues(alpha: isFocused ? 0.38 : 0.10),
-                Colors.transparent,
-              ],
             ),
           ),
-        ),
-      ],
+          // 每次切换聚焦时一道极其细腻的斜向光泽掠过
+          if (isFocused)
+            _SpecularSheen(
+              trigger: focusTrigger,
+              borderRadius: radius,
+              intensity: 0.26,
+              duration: const Duration(milliseconds: 620),
+            ),
+        ],
+      ),
     );
   }
 }
