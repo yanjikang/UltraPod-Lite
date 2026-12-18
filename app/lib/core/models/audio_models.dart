@@ -74,6 +74,8 @@ class TrackModel {
   final String? folderPath;
   final Uint8List? artworkBytes;
   final String? artworkPath;
+  final String? motionArtworkUrl;
+  final String? motionArtworkPath;
   final Color coverPrimary;
   final Color coverSecondary;
   final String? lyrics;
@@ -93,6 +95,8 @@ class TrackModel {
     this.folderPath,
     this.artworkBytes,
     this.artworkPath,
+    this.motionArtworkUrl,
+    this.motionArtworkPath,
     this.coverPrimary = const Color(0xFF1E3A8A),
     this.coverSecondary = const Color(0xFF38BDF8),
     this.lyrics,
@@ -113,6 +117,8 @@ class TrackModel {
     String? folderPath,
     Uint8List? artworkBytes,
     String? artworkPath,
+    String? motionArtworkUrl,
+    String? motionArtworkPath,
     Color? coverPrimary,
     Color? coverSecondary,
     String? lyrics,
@@ -132,6 +138,8 @@ class TrackModel {
       folderPath: folderPath ?? this.folderPath,
       artworkBytes: artworkBytes ?? this.artworkBytes,
       artworkPath: artworkPath ?? this.artworkPath,
+      motionArtworkUrl: motionArtworkUrl ?? this.motionArtworkUrl,
+      motionArtworkPath: motionArtworkPath ?? this.motionArtworkPath,
       coverPrimary: coverPrimary ?? this.coverPrimary,
       coverSecondary: coverSecondary ?? this.coverSecondary,
       lyrics: lyrics ?? this.lyrics,
@@ -154,6 +162,8 @@ class TrackModel {
       'folder_path': folderPath,
       'artwork_bytes': artworkBytes,
       'artwork_path': artworkPath,
+      'motion_artwork_url': motionArtworkUrl,
+      'motion_artwork_path': motionArtworkPath,
       'cover_primary': coverPrimary.toARGB32(),
       'cover_secondary': coverSecondary.toARGB32(),
       'lyrics': lyrics,
@@ -186,6 +196,8 @@ class TrackModel {
       folderPath: map['folder_path'] as String?,
       artworkBytes: artBytes,
       artworkPath: map['artwork_path'] as String?,
+      motionArtworkUrl: map['motion_artwork_url'] as String?,
+      motionArtworkPath: map['motion_artwork_path'] as String?,
       coverPrimary: Color(
         (map['cover_primary'] as num?)?.toInt() ?? 0xFF1E3A8A,
       ),
@@ -208,6 +220,8 @@ class AlbumModel {
   final String year;
   final Uint8List? artworkBytes;
   final String? artworkPath;
+  final String? motionArtworkUrl;
+  final String? motionArtworkPath;
   final Color coverPrimary;
   final Color coverSecondary;
   final List<TrackModel> tracks;
@@ -220,6 +234,8 @@ class AlbumModel {
     this.year = '未知年份',
     this.artworkBytes,
     this.artworkPath,
+    this.motionArtworkUrl,
+    this.motionArtworkPath,
     this.coverPrimary = const Color(0xFF1E3A8A),
     this.coverSecondary = const Color(0xFF38BDF8),
     required this.tracks,
@@ -233,6 +249,8 @@ class AlbumModel {
     String? year,
     Uint8List? artworkBytes,
     String? artworkPath,
+    String? motionArtworkUrl,
+    String? motionArtworkPath,
     Color? coverPrimary,
     Color? coverSecondary,
     List<TrackModel>? tracks,
@@ -245,6 +263,8 @@ class AlbumModel {
       year: year ?? this.year,
       artworkBytes: artworkBytes ?? this.artworkBytes,
       artworkPath: artworkPath ?? this.artworkPath,
+      motionArtworkUrl: motionArtworkUrl ?? this.motionArtworkUrl,
+      motionArtworkPath: motionArtworkPath ?? this.motionArtworkPath,
       coverPrimary: coverPrimary ?? this.coverPrimary,
       coverSecondary: coverSecondary ?? this.coverSecondary,
       tracks: tracks ?? this.tracks,

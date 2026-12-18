@@ -276,13 +276,40 @@ class AppleMusicSourceAdapter extends AudioSourceAdapter
     }
   }
 
+  /// 合规提取 Apple Music 官方 API `editorialVideo` 字段中的循环视频地址
+  /// （按竖屏全幅 -> 方形 -> 宽屏优先级读取 HLS `.m3u8` / MP4 URL）
+  static String? extractEditorialMotionUrl(Object? editorialVideo) {
+    if (editorialVideo is! Map) return null;
+    const keys = [
+      'motionDetailTall',
+      'motionDetailSquare',
+      'motionSquareVideo1x1',
+      'motionDetailWide',
+    ];
+    for (final key in keys) {
+      final slot = editorialVideo[key];
+      if (slot is Map) {
+        final rawVideo = slot['video'];
+        if (rawVideo is String && rawVideo.trim().isNotEmpty) {
+          return rawVideo.trim();
+        }
+      } else if (slot is String && slot.trim().isNotEmpty) {
+        return slot.trim();
+      }
+    }
+    return null;
+  }
+
   Future<List<Map<String, dynamic>>> _fetchRestLibrarySongs({
     required int limit,
   }) async {
     final uri = Uri.https(
       'api.music.apple.com',
       '/v1/me/library/songs',
-      {'limit': '$limit'},
+      {
+        'limit': '$limit',
+        'include': 'albums',
+      },
     );
     final resp = await _client.get(uri, headers: _restHeaders()).timeout(timeout);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
@@ -291,6 +318,23 @@ class AppleMusicSourceAdapter extends AudioSourceAdapter
     final decoded =
         jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true))
             as Map<String, dynamic>;
+    final albumMotionMap = <String, String>{};
+    final included = (decoded['included'] as List?) ?? const [];
+    for (final inc in included) {
+      if (inc is! Map || inc['type'] != 'albums') continue;
+      final incAttrs = inc['attributes'];
+      if (incAttrs is! Map) continue;
+      final motion = extractEditorialMotionUrl(incAttrs['editorialVideo']);
+      final albId = inc['id']?.toString();
+      final albName = (incAttrs['name'] as String?)?.trim();
+      if (motion != null) {
+        if (albId != null && albId.isNotEmpty) albumMotionMap[albId] = motion;
+        if (albName != null && albName.isNotEmpty) {
+          albumMotionMap[albName] = motion;
+        }
+      }
+    }
+
     final data = (decoded['data'] as List?) ?? const [];
     final results = <Map<String, dynamic>>[];
     for (var i = 0; i < data.length; i++) {
@@ -310,17 +354,31 @@ class AppleMusicSourceAdapter extends AudioSourceAdapter
             .replaceAll('{w}', '500')
             .replaceAll('{h}', '500');
       }
+      String? motionUrl = extractEditorialMotionUrl(attrs['editorialVideo']);
+      if (motionUrl == null) {
+        final rels = item['relationships'];
+        final relAlbums = rels is Map ? rels['albums'] : null;
+        final relData = relAlbums is Map ? relAlbums['data'] : null;
+        if (relData is List && relData.isNotEmpty && relData.first is Map) {
+          final relId = (relData.first as Map)['id']?.toString();
+          if (relId != null) motionUrl = albumMotionMap[relId];
+        }
+      }
+      final albumName = (attrs['albumName'] as String?) ?? 'Apple Music Library';
+      motionUrl ??= albumMotionMap[albumName];
+
       final trackId = catalogId ?? '${item['id'] ?? 'am-$i'}';
       results.add({
         'id': trackId,
         'catalogId': catalogId ?? trackId,
         'title': (attrs['name'] as String?) ?? 'Apple Music Track',
         'artist': (attrs['artistName'] as String?) ?? 'Apple Music',
-        'album': (attrs['albumName'] as String?) ?? 'Apple Music Library',
+        'album': albumName,
         'albumId': 'am-alb:${(attrs['albumName'] as String? ?? 'lib').hashCode}',
         'trackNumber': (attrs['trackNumber'] as num?)?.toInt() ?? (i + 1),
         'durationMs': (attrs['durationInMillis'] as num?)?.toInt() ?? 210000,
         'artworkUrl': artUrl,
+        'motionArtworkUrl': motionUrl,
         'format': 'ALAC',
       });
     }
@@ -391,6 +449,7 @@ class AppleMusicSourceAdapter extends AudioSourceAdapter
           duration: Duration(milliseconds: durMs > 0 ? durMs : 210000),
           uri: 'musickit://$rawId',
           artworkPath: (item['artworkUrl'] as String?)?.trim(),
+          motionArtworkUrl: (item['motionArtworkUrl'] as String?)?.trim(),
           coverPrimary: const Color(0xFF881337),
           coverSecondary: const Color(0xFFFB7185),
           format: (item['format'] as String?) ?? 'ALAC',

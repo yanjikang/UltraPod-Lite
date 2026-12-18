@@ -15,6 +15,7 @@ import '../../sources/subsonic/subsonic_auth.dart';
 import '../../sources/subsonic/subsonic_client.dart';
 import '../../sources/subsonic/subsonic_source_adapter.dart';
 import '../artwork/artwork_cache_manager.dart';
+import '../artwork/motion_artwork_manager.dart';
 import '../audio/audio_contracts.dart';
 import '../audio/just_audio_player_engine.dart';
 import '../input/pod_input_bus.dart';
@@ -23,6 +24,7 @@ import '../models/audio_models.dart';
 import '../skin/skin_model.dart';
 
 export '../artwork/artwork_cache_manager.dart';
+export '../artwork/motion_artwork_manager.dart';
 export '../input/wheel_text_input.dart';
 export '../models/audio_models.dart';
 
@@ -149,6 +151,7 @@ class PodController extends ChangeNotifier {
   int _nowPlayingControlIndex = 0;
   bool _nowPlayingSpeedScrubLocked = false;
   bool _isFullScreenDynamicCover = false;
+  final MotionArtworkManager motionArtworkManager = MotionArtworkManager();
 
   SleepTimerPreset _sleepPreset = SleepTimerPreset.off;
   Timer? _sleepTimer;
@@ -360,6 +363,7 @@ class PodController extends ChangeNotifier {
     // 第二阶段：异步挂载 SQLite 本地索引缓存并热替换本地曲库
     try {
       await libraryStore.init();
+      await motionArtworkManager.restoreFromStore(libraryStore);
       final cachedTracks = await libraryStore.loadAllTracks();
       if (cachedTracks.isNotEmpty) {
         localSourceAdapter.setScannedTracks(cachedTracks);
@@ -951,6 +955,27 @@ class PodController extends ChangeNotifier {
     }
   }
 
+  /// 为当前播放专辑导入自定义动态封面（支持 `.mp4` / `.webm` / `.mov` / `.gif` / `.webp`）
+  Future<void> bindCurrentAlbumMotionArtwork() async {
+    final album = playingAlbum;
+    final msg = await motionArtworkManager.pickAndBindForAlbum(album);
+    if (msg != null && msg.isNotEmpty) {
+      showCapabilityNotice(msg);
+    }
+    notifyListeners();
+  }
+
+  /// 清除当前播放专辑的自定义动态封面绑定（恢复官方/伴生/智能活封面）
+  Future<void> clearCurrentAlbumMotionArtwork() async {
+    final album = playingAlbum;
+    await motionArtworkManager.clearAlbum(
+      sourceType: album.sourceType,
+      albumId: album.id,
+    );
+    showCapabilityNotice('已移除《${album.title}》的自定义动态封面');
+    notifyListeners();
+  }
+
   /// 清空本地扫描 SQLite 缓存，恢复预置演示曲库
   Future<void> clearScannedLocalLibrary() async {
     await libraryStore.clearTracks();
@@ -1448,6 +1473,20 @@ class PodController extends ChangeNotifier {
                 onSelect: clearScannedLocalLibrary,
               ),
           ],
+          PodMenuItem(
+            title: '为当前专辑绑定动态封面',
+            trailing: motionArtworkManager.hasCustomBinding(playingAlbum)
+                ? '已绑'
+                : 'MP4/GIF',
+            hasChevron: false,
+            onSelect: bindCurrentAlbumMotionArtwork,
+          ),
+          if (motionArtworkManager.hasCustomBinding(playingAlbum))
+            PodMenuItem(
+              title: '移除自定义动态封面',
+              hasChevron: false,
+              onSelect: clearCurrentAlbumMotionArtwork,
+            ),
           if (_activeSource == AudioSourceType.subsonic) ...[
             PodMenuItem(
               title: subsonicSourceAdapter.isSyncing
@@ -2543,6 +2582,20 @@ class PodController extends ChangeNotifier {
         onSelect: toggleFullScreenDynamicCover,
       ),
       PodMenuItem(
+        title: '绑定动态封面',
+        trailing: motionArtworkManager.hasCustomBinding(playingAlbum)
+            ? '已绑'
+            : 'MP4/GIF',
+        hasChevron: false,
+        onSelect: bindCurrentAlbumMotionArtwork,
+      ),
+      if (motionArtworkManager.hasCustomBinding(playingAlbum))
+        PodMenuItem(
+          title: '移除自定义动态封面',
+          hasChevron: false,
+          onSelect: clearCurrentAlbumMotionArtwork,
+        ),
+      PodMenuItem(
         title: '返回封面视图',
         hasChevron: false,
         onSelect: () {
@@ -3400,6 +3453,7 @@ class PodController extends ChangeNotifier {
     _sleepTimer?.cancel();
     _recordTimer?.cancel();
     voiceRecorder.dispose();
+    motionArtworkManager.dispose();
     libraryStore.close();
     playerEngine.dispose();
     super.dispose();

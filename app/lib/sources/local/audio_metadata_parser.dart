@@ -53,6 +53,7 @@ class AudioMetadataParser {
     int? totalFileSize,
     String? externalLyrics,
     Uint8List? externalArtwork,
+    String? externalMotionArtworkPath,
   }) {
     final meta = parseBytes(
       bytes,
@@ -78,6 +79,7 @@ class AudioMetadataParser {
       uri: filePath,
       folderPath: folderPath ?? 'Music/Imported',
       artworkBytes: meta.artworkBytes ?? externalArtwork,
+      motionArtworkPath: externalMotionArtworkPath,
       coverPrimary: palette.$1,
       coverSecondary: palette.$2,
       lyrics: (meta.lyrics != null && meta.lyrics!.trim().isNotEmpty)

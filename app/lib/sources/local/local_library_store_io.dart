@@ -50,6 +50,21 @@ class SqliteLocalLibraryStore implements LocalLibraryStore {
     );
   }
 
+  Future<void> _ensurePhase3MotionColumns(Database db) async {
+    final cols = await db.rawQuery('PRAGMA table_info(local_tracks)');
+    final names = cols.map((c) => c['name']?.toString() ?? '').toSet();
+    if (!names.contains('motion_artwork_url')) {
+      await db.execute(
+        'ALTER TABLE local_tracks ADD COLUMN motion_artwork_url TEXT',
+      );
+    }
+    if (!names.contains('motion_artwork_path')) {
+      await db.execute(
+        'ALTER TABLE local_tracks ADD COLUMN motion_artwork_path TEXT',
+      );
+    }
+  }
+
   @override
   Future<void> init() async {
     if (_db != null) return;
@@ -72,7 +87,7 @@ class SqliteLocalLibraryStore implements LocalLibraryStore {
     _db = await factory.openDatabase(
       targetPath,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onCreate: (db, _) async {
           await db.execute('''
             CREATE TABLE local_tracks (
@@ -88,6 +103,8 @@ class SqliteLocalLibraryStore implements LocalLibraryStore {
               folder_path TEXT,
               artwork_bytes BLOB,
               artwork_path TEXT,
+              motion_artwork_url TEXT,
+              motion_artwork_path TEXT,
               cover_primary INTEGER NOT NULL,
               cover_secondary INTEGER NOT NULL,
               lyrics TEXT,
@@ -124,9 +141,13 @@ class SqliteLocalLibraryStore implements LocalLibraryStore {
           if (oldVersion < 2) {
             await _ensurePhase2Tables(db);
           }
+          if (oldVersion < 3) {
+            await _ensurePhase3MotionColumns(db);
+          }
         },
       ),
     );
+    await _ensurePhase3MotionColumns(_db!);
   }
 
   Future<Database> _ensureDb() async {

@@ -3,8 +3,12 @@ import 'dart:typed_data';
 import 'dart:ui' show FontFeature, ImageFilter;
 import 'package:flutter/material.dart';
 import '../core/artwork/artwork_cache_manager.dart';
+import '../core/artwork/motion_artwork_manager.dart';
 import '../core/models/audio_models.dart';
 import '../core/skin/skin_model.dart';
+import 'motion_image_file_stub.dart'
+    if (dart.library.io) 'motion_image_file_io.dart' as local_img;
+import 'motion_video_cover.dart';
 
 /// UltraPod-Lite 原创「光学染色玻璃舱（Chromatic Optical Glass Capsule）」播放器：
 /// - 精密厚玻璃曲面边缘折射与镜面高光（纯净冷暖白 + 专辑主色微染，零彩虹色散抄袭）
@@ -983,20 +987,25 @@ class _GlassRibbonDialPainter extends CustomPainter {
   }
 }
 
-/// 动态封面渲染引擎（UltraPod-Lite 原创「液态极光唱片光场」）：
-/// - 支持动图 bytes（GIF/APNG/WebP 原生循环播放）
-/// - 静态高清封面在播放态施加慢速 Ken Burns 呼吸微推拉 + 柔光径向晕染
-/// - 无实图渐变封面呈现 3 团缓慢交融流动的通透极光 + 2 道极淡唱片光晕弧与慢速扫光
+/// 三层全覆盖动态封面渲染引擎（确保 100% 全部音乐都有呼吸流动的沉浸封面）：
+/// - Tier 1 / Tier 2：官方 `editorialVideo` / 本地伴生 / 用户绑定循环视频（`MotionVideoCover`）或动图（GIF/APNG/WebP）
+/// - Tier 3（Apple Music 经典构图兜底）：
+///   * 有静态实图：大幅模糊流动同图环境底 + 清晰微景深主封面卡片与柔光扫掠
+///   * 无实图：流动融合极光底 + 质感立体专辑封套海报（带专辑名/艺术家排印、微光扫掠与唱片弧纹）
 class DynamicMotionArtwork extends StatefulWidget {
   final AlbumModel album;
   final bool isPlaying;
   final ArtworkCacheManager? cacheManager;
+  final MotionArtworkManager? motionManager;
+  final bool isFullScreen;
 
   const DynamicMotionArtwork({
     super.key,
     required this.album,
     required this.isPlaying,
     this.cacheManager,
+    this.motionManager,
+    this.isFullScreen = false,
   });
 
   @override
@@ -1005,6 +1014,7 @@ class DynamicMotionArtwork extends StatefulWidget {
 
 class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
     with SingleTickerProviderStateMixin {
+  static final MotionArtworkManager _defaultManager = MotionArtworkManager();
   late final AnimationController _motionCtrl;
   Uint8List? _resolvedBytes;
   String? _activeKey;
@@ -1062,62 +1072,302 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildTier3Fallback(double t) {
     final album = widget.album;
     final bytes = _resolvedBytes;
+    final kbScale = widget.isPlaying ? (1.02 + 0.04 * math.sin(t)) : 1.0;
+    final kbX = widget.isPlaying ? 0.018 * math.sin(t * 0.7) : 0.0;
+    final kbY = widget.isPlaying ? 0.016 * math.cos(t * 0.9) : 0.0;
 
-    return AnimatedBuilder(
-      animation: _motionCtrl,
-      builder: (context, _) {
-        final t = _motionCtrl.value * 2 * math.pi;
-        final kbScale = widget.isPlaying ? (1.03 + 0.045 * math.sin(t)) : 1.0;
-        final kbX = widget.isPlaying ? 0.02 * math.sin(t * 0.7) : 0.0;
-        final kbY = widget.isPlaying ? 0.018 * math.cos(t * 0.9) : 0.0;
-
-        if (bytes != null && bytes.isNotEmpty) {
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Transform.scale(
-                scale: kbScale,
-                alignment: Alignment(kbX * 10, kbY * 10),
-                child: Image.memory(
-                  bytes,
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                ),
+    if (bytes != null && bytes.isNotEmpty) {
+      // Apple Music 经典构图：大幅流动模糊同图氛围底 + 清晰微景深主封面
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Transform.scale(
+            scale: 1.24 + (widget.isPlaying ? 0.05 * math.sin(t) : 0.0),
+            alignment: Alignment(kbX * 8, kbY * 8),
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+              child: Image.memory(
+                bytes,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
               ),
-              IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: Alignment(
-                        0.32 * math.sin(t),
-                        -0.25 + 0.22 * math.cos(t * 0.8),
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.24),
+            ),
+          ),
+          if (widget.isFullScreen)
+            Align(
+              alignment: const Alignment(0, -0.26),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final cardSize = (constraints.maxWidth * 0.72).clamp(180.0, 290.0);
+                  return Transform.scale(
+                    scale: kbScale,
+                    child: Container(
+                      width: cardSize,
+                      height: cardSize,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.26),
+                          width: 1.0,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.44),
+                            blurRadius: 36,
+                            offset: const Offset(0, 18),
+                          ),
+                        ],
                       ),
-                      radius: 0.95,
-                      colors: [
-                        album.coverPrimary.withValues(alpha: 0.16),
-                        Colors.transparent,
-                      ],
+                      clipBehavior: Clip.antiAlias,
+                      child: Image.memory(
+                        bytes,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                      ),
                     ),
+                  );
+                },
+              ),
+            )
+          else
+            Transform.scale(
+              scale: kbScale,
+              alignment: Alignment(kbX * 10, kbY * 10),
+              child: Image.memory(
+                bytes,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+              ),
+            ),
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(
+                    0.32 * math.sin(t),
+                    -0.25 + 0.22 * math.cos(t * 0.8),
                   ),
+                  radius: 0.95,
+                  colors: [
+                    album.coverPrimary.withValues(alpha: 0.16),
+                    Colors.transparent,
+                  ],
                 ),
               ),
-            ],
-          );
-        }
+            ),
+          ),
+        ],
+      );
+    }
 
-        return CustomPaint(
+    // 无实图时：流动极光背景 + Apple Music 风格质感专辑封套海报卡片（告别纯空渐变）
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        CustomPaint(
           painter: _FlowingAuroraArtworkPainter(
             primary: album.coverPrimary,
             secondary: album.coverSecondary,
             phase: t,
             isPlaying: widget.isPlaying,
           ),
+        ),
+        if (widget.isFullScreen)
+          Align(
+            alignment: const Alignment(0, -0.26),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final cardSize = (constraints.maxWidth * 0.72).clamp(180.0, 290.0);
+                return Transform.scale(
+                  scale: widget.isPlaying ? (1.0 + 0.025 * math.sin(t)) : 1.0,
+                  child: _EditorialPosterCard(
+                    album: album,
+                    size: cardSize,
+                    phase: t,
+                    isPlaying: widget.isPlaying,
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildResolvedLayer(ResolvedMotionArtwork spec, Widget tier3) {
+    if (spec.isVideo) {
+      return MotionVideoCover(
+        sourceUrl: spec.sourceUrl,
+        sourcePath: spec.sourcePath,
+        isPlaying: widget.isPlaying,
+        fallback: tier3,
+      );
+    }
+    if (spec.isAnimatedImage) {
+      if (spec.memoryBytes != null && spec.memoryBytes!.isNotEmpty) {
+        return Image.memory(
+          spec.memoryBytes!,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (context, error, stackTrace) => tier3,
         );
-      },
+      }
+      if (spec.sourceUrl != null && spec.sourceUrl!.isNotEmpty) {
+        return Image.network(
+          spec.sourceUrl!,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (context, error, stackTrace) => tier3,
+        );
+      }
+      if (spec.sourcePath != null && spec.sourcePath!.isNotEmpty) {
+        return local_img.buildLocalMotionImage(spec.sourcePath!, tier3);
+      }
+    }
+    return tier3;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final manager = widget.motionManager;
+    Widget content() {
+      final spec = (manager ?? _defaultManager).resolve(widget.album);
+      return AnimatedBuilder(
+        animation: _motionCtrl,
+        builder: (context, _) {
+          final t = _motionCtrl.value * 2 * math.pi;
+          final tier3 = _buildTier3Fallback(t);
+          return _buildResolvedLayer(spec, tier3);
+        },
+      );
+    }
+
+    if (manager != null) {
+      return ListenableBuilder(
+        listenable: manager,
+        builder: (context, _) => content(),
+      );
+    }
+    return content();
+  }
+}
+
+/// 无实图时的 Apple Music 风格质感专辑封套海报卡片（确保 100% 全部曲目具备立体主视觉）
+class _EditorialPosterCard extends StatelessWidget {
+  final AlbumModel album;
+  final double size;
+  final double phase;
+  final bool isPlaying;
+
+  const _EditorialPosterCard({
+    required this.album,
+    required this.size,
+    required this.phase,
+    required this.isPlaying,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(26);
+    final warmTint =
+        Color.lerp(album.coverPrimary, const Color(0xFFFFEFE3), 0.36) ??
+            album.coverPrimary;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.44),
+            blurRadius: 36,
+            offset: const Offset(0, 18),
+            spreadRadius: -4,
+          ),
+          BoxShadow(
+            color: album.coverPrimary.withValues(alpha: 0.36),
+            blurRadius: 28,
+            offset: const Offset(0, 8),
+            spreadRadius: -8,
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CustomPaint(
+              painter: _FlowingAuroraArtworkPainter(
+                primary: warmTint,
+                secondary: album.coverSecondary,
+                phase: phase * 1.15 + 0.6,
+                isPlaying: isPlaying,
+              ),
+            ),
+            // 柔和玻璃斜向高光与边缘倒角
+            DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.28),
+                  width: 1.0,
+                ),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Colors.white.withValues(alpha: 0.20),
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.26),
+                  ],
+                  stops: const [0.0, 0.48, 1.0],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text(
+                    album.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                      height: 1.12,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    album.artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.78),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

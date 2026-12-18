@@ -24,6 +24,7 @@ Future<List<TrackModel>> scanLocalDirectoryTracks(String directoryPath) async {
 
   audioFiles.sort((a, b) => a.path.compareTo(b.path));
   final folderCoverCache = <String, Uint8List?>{};
+  final folderMotionCache = <String, String?>{};
   final results = <TrackModel>[];
 
   for (final file in audioFiles) {
@@ -53,6 +54,17 @@ Future<List<TrackModel>> scanLocalDirectoryTracks(String directoryPath) async {
         folderCoverCache[parentDir] = folderCover;
       }
 
+      // 查找同名或目录级动态封面（.mp4 / .webm / .mov / .gif / .webp）
+      String? motionArtworkPath = await _findSiblingMotionArtwork(file.path);
+      if (motionArtworkPath == null) {
+        if (folderMotionCache.containsKey(parentDir)) {
+          motionArtworkPath = folderMotionCache[parentDir];
+        } else {
+          motionArtworkPath = await _findFolderMotionArtwork(parentDir);
+          folderMotionCache[parentDir] = motionArtworkPath;
+        }
+      }
+
       final track = AudioMetadataParser.parseToTrack(
         fileName: p.basename(file.path),
         bytes: bytes,
@@ -61,6 +73,7 @@ Future<List<TrackModel>> scanLocalDirectoryTracks(String directoryPath) async {
         totalFileSize: totalLen,
         externalLyrics: externalLrc,
         externalArtwork: folderCover,
+        externalMotionArtworkPath: motionArtworkPath,
       );
       results.add(track);
     } catch (_) {
@@ -113,6 +126,48 @@ Future<Uint8List?> _findFolderCover(String dirPath) async {
       final len = await f.length();
       if (len > 0 && len <= 5 * 1024 * 1024) {
         return f.readAsBytes();
+      }
+    }
+  }
+  return null;
+}
+
+/// 查找与当前音频文件同名的动态封面（如 `track.mp4` / `track.gif` / `track.webp`）
+Future<String?> _findSiblingMotionArtwork(String audioFilePath) async {
+  const exts = ['.mp4', '.webm', '.mov', '.gif', '.webp'];
+  for (final ext in exts) {
+    final candidate = File(p.setExtension(audioFilePath, ext));
+    if (await candidate.exists()) {
+      final len = await candidate.length();
+      if (len > 0 && len <= 60 * 1024 * 1024) {
+        return candidate.path;
+      }
+    }
+  }
+  return null;
+}
+
+/// 查找专辑目录下的伴生动态封面视频/动图（遵循 Apple Music / 本地曲库惯例）
+Future<String?> _findFolderMotionArtwork(String dirPath) async {
+  const candidates = [
+    'cover.mp4',
+    'motion.mp4',
+    'album.mp4',
+    'folder.mp4',
+    'cover.webm',
+    'motion.webm',
+    'cover.mov',
+    'cover.gif',
+    'motion.gif',
+    'cover.webp',
+    'motion.webp',
+  ];
+  for (final name in candidates) {
+    final f = File(p.join(dirPath, name));
+    if (await f.exists()) {
+      final len = await f.length();
+      if (len > 0 && len <= 60 * 1024 * 1024) {
+        return f.path;
       }
     }
   }

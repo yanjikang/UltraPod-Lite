@@ -2816,7 +2816,7 @@ class _NowPlayingViewState extends State<_NowPlayingView>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // 全幅动态封面（实图 Ken Burns 呼吸微推拉 / 动图原生循环 / 无图 4 球液态极光流动）
+          // 三层全覆盖动态封面（官方/伴生/自定义循环视频与动图 -> Apple Music 构图智能活封面兜底）
           AnimatedScale(
             key: const ValueKey('now-playing-artwork-scale'),
             scale: isFullCover
@@ -2846,6 +2846,8 @@ class _NowPlayingViewState extends State<_NowPlayingView>
                 album: album,
                 isPlaying: controller.isPlaying,
                 cacheManager: controller.artworkCache,
+                motionManager: controller.motionArtworkManager,
+                isFullScreen: isFullCover,
               ),
             ),
           ),

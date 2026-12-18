@@ -278,6 +278,14 @@ List<AlbumModel> groupTracksIntoAlbums(
               (t?.artworkPath != null && t!.artworkPath!.isNotEmpty),
           orElse: () => first,
         )!;
+    final motionOwner = list.cast<TrackModel?>().firstWhere(
+          (t) =>
+              (t?.motionArtworkUrl != null &&
+                  t!.motionArtworkUrl!.trim().isNotEmpty) ||
+              (t?.motionArtworkPath != null &&
+                  t!.motionArtworkPath!.trim().isNotEmpty),
+          orElse: () => first,
+        )!;
     albums.add(
       AlbumModel(
         id: entry.key,
@@ -287,6 +295,8 @@ List<AlbumModel> groupTracksIntoAlbums(
         year: years[idx % years.length],
         artworkBytes: artOwner.artworkBytes,
         artworkPath: artOwner.artworkPath,
+        motionArtworkUrl: motionOwner.motionArtworkUrl,
+        motionArtworkPath: motionOwner.motionArtworkPath,
         coverPrimary: first.coverPrimary,
         coverSecondary: first.coverSecondary,
         tracks: list,
