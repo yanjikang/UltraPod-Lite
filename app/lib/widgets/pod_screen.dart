@@ -1449,6 +1449,14 @@ class _RightPreviewPane extends StatelessWidget {
         subtitle: '独立曲库与队列',
       );
     }
+    if (title.contains('曲库管理')) {
+      return _ContextPreviewGlyph(
+        skin: skin,
+        icon: Icons.folder_open_rounded,
+        title: '曲库管理',
+        subtitle: '文件夹 · 队列 · 导入',
+      );
+    }
     return _VinylArtworkPreviewStage(skin: skin, controller: controller);
   }
 

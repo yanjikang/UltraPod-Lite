@@ -50,6 +50,7 @@ enum SleepTimerPreset {
 enum PodPageType {
   mainMenu,
   musicMenu,
+  libraryManage,
   playlists,
   playlistTracks,
   artists,
@@ -1359,7 +1360,6 @@ class PodController extends ChangeNotifier {
         ];
 
       case PodPageType.musicMenu:
-        final caps = activeCapabilities;
         return [
           PodMenuItem(
             title: '播放列表',
@@ -1381,12 +1381,31 @@ class PodController extends ChangeNotifier {
             trailing: '${currentTracks.length}',
             onSelect: () => _push(PodPageType.songs, '歌曲'),
           ),
+          PodMenuItem(
+            title: '切换音源',
+            trailing: _activeSource.label,
+            onSelect: () => _push(PodPageType.switchSource, '切换音源'),
+          ),
+          PodMenuItem(
+            title: '曲库管理',
+            onSelect: () => _push(PodPageType.libraryManage, '曲库管理'),
+          ),
+        ];
+
+      case PodPageType.libraryManage:
+        final caps = activeCapabilities;
+        return [
           if (caps.supportsFolderBrowse)
             PodMenuItem(
               title: '文件夹',
               trailing: '${(_foldersBySource[_activeSource] ?? const {}).length}',
               onSelect: () => _push(PodPageType.folders, '文件夹'),
             ),
+          PodMenuItem(
+            title: '播放队列',
+            trailing: '${playbackState.queue.length}',
+            onSelect: () => _push(PodPageType.queue, '播放队列'),
+          ),
           if (caps.supportsLocalScan) ...[
             PodMenuItem(
               title: _isScanningLocal ? '正在扫描音乐...' : '+ 扫描音乐文件夹',
@@ -1484,16 +1503,6 @@ class PodController extends ChangeNotifier {
               ),
             ),
           ],
-          PodMenuItem(
-            title: '播放队列',
-            trailing: '${playbackState.queue.length}',
-            onSelect: () => _push(PodPageType.queue, '播放队列'),
-          ),
-          PodMenuItem(
-            title: '切换音源',
-            trailing: _activeSource.label,
-            onSelect: () => _push(PodPageType.switchSource, '切换音源'),
-          ),
         ];
 
       case PodPageType.playlists:
