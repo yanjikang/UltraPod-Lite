@@ -643,7 +643,7 @@ class _HomeCarouselView extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 纯净素雅哑光背景（零杂乱条纹、零浮夸彩光）
+        // 纯净哑光底色 + 底部柔和专辑色光学环境衬底（供厚玻璃舱透射折射，上半屏保持纯净）
         DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -658,6 +658,17 @@ class _HomeCarouselView extends StatelessWidget {
                     skin.screenBg,
                 skin.screenBg,
               ],
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: _HomeGlassBackdropPainter(
+                primary: album.coverPrimary,
+                secondary: album.coverSecondary,
+                isLight: isLight,
+              ),
             ),
           ),
         ),
@@ -775,7 +786,7 @@ class _HomeCarouselView extends StatelessWidget {
               }),
             ),
             const SizedBox(height: 12),
-            // Liquid Glass 液态玻璃胶囊播放器（左封面进专辑、中主体进播放页、右流体声波球播停）
+            // 光学染色玻璃舱播放器（左封面进专辑、中主体进播放页、右丝带播停核）
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
               child: LiquidGlassMiniPlayer(
@@ -792,7 +803,7 @@ class _HomeCarouselView extends StatelessWidget {
                 duration: controller.duration,
                 isPlaying: controller.isPlaying,
                 cacheManager: controller.artworkCache,
-                height: 68,
+                height: 70,
                 onTapArtwork: controller.openCurrentAlbum,
                 onTapBody: controller.openNowPlaying,
                 onTapOrb: () =>
@@ -803,6 +814,96 @@ class _HomeCarouselView extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// 主页底部柔和环境光晕与微棱镜纵深衬底：
+/// 仅在中下部为厚玻璃播放舱提供通透的色彩与明暗折射源，上半屏图标区保持纯净克制
+class _HomeGlassBackdropPainter extends CustomPainter {
+  final Color primary;
+  final Color secondary;
+  final bool isLight;
+
+  const _HomeGlassBackdropPainter({
+    required this.primary,
+    required this.secondary,
+    required this.isLight,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // 1. 柔和专辑主/副色底部环境光雾（穿过播放舱背面产生真实透色玻璃感）
+    void ambientOrb(Offset center, double radius, Color color, double alpha) {
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              color.withValues(alpha: alpha),
+              color.withValues(alpha: alpha * 0.32),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.55, 1.0],
+          ).createShader(Rect.fromCircle(center: center, radius: radius)),
+      );
+    }
+
+    ambientOrb(
+      Offset(w * 0.22, h * 0.86),
+      w * 0.56,
+      primary,
+      isLight ? 0.20 : 0.38,
+    );
+    ambientOrb(
+      Offset(w * 0.82, h * 0.82),
+      w * 0.54,
+      secondary,
+      isLight ? 0.18 : 0.34,
+    );
+    ambientOrb(
+      Offset(w * 0.50, h * 0.94),
+      w * 0.44,
+      Color.lerp(primary, Colors.white, isLight ? 0.3 : 0.22) ?? primary,
+      isLight ? 0.12 : 0.16,
+    );
+
+    // 2. 极轻柔的底部光学纵深棱镜暗纹（渐变收隐至中线上方，不打扰中央图标）
+    final bandTop = h * 0.62;
+    final bandHeight = h - bandTop;
+    const stripeCount = 15;
+    final stripeW = w / stripeCount;
+    for (var i = 0; i < stripeCount; i++) {
+      final wave = 0.5 + 0.5 * math.sin(i * 1.15);
+      final alpha = (isLight ? 0.036 : 0.052) * wave;
+      if (alpha <= 0.002) continue;
+      final rect = Rect.fromLTWH(i * stripeW, bandTop, stripeW * 0.62, bandHeight);
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.transparent,
+              Colors.white.withValues(alpha: isLight ? alpha * 1.6 : alpha),
+              Color.lerp(primary, Colors.white, isLight ? 0.35 : 0.72)!
+                  .withValues(alpha: alpha * 0.72),
+            ],
+            stops: const [0.0, 0.58, 1.0],
+          ).createShader(rect),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HomeGlassBackdropPainter oldDelegate) {
+    return oldDelegate.primary != primary ||
+        oldDelegate.secondary != secondary ||
+        oldDelegate.isLight != isLight;
   }
 }
 
@@ -2748,7 +2849,7 @@ class _NowPlayingViewState extends State<_NowPlayingView>
               ),
             ),
           ),
-          // 底部暗角过渡遮罩
+          // 底部暗角过渡遮罩（全屏态适当减轻遮罩，保留通透极光流动）
           Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -2756,12 +2857,12 @@ class _NowPlayingViewState extends State<_NowPlayingView>
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    skin.screenBezel.withValues(alpha: isFullCover ? 0.28 : 0.18),
+                    skin.screenBezel.withValues(alpha: isFullCover ? 0.22 : 0.16),
                     skin.screenBezel.withValues(alpha: 0.0),
-                    skin.screenBezel.withValues(alpha: isFullCover ? 0.34 : 0.58),
-                    skin.screenBezel.withValues(alpha: isFullCover ? 0.72 : 0.90),
+                    skin.screenBezel.withValues(alpha: isFullCover ? 0.22 : 0.50),
+                    skin.screenBezel.withValues(alpha: isFullCover ? 0.56 : 0.86),
                   ],
-                  stops: const [0.0, 0.35, 0.72, 1.0],
+                  stops: const [0.0, 0.36, 0.72, 1.0],
                 ),
               ),
             ),
@@ -2772,7 +2873,7 @@ class _NowPlayingViewState extends State<_NowPlayingView>
           // 快捷播放控制面板 HUD（按第 2 次中心键切换）
           if (controller.showNowPlayingControls)
             _NowPlayingControlHud(skin: skin, controller: controller),
-          // 全屏动态封面模式：底部悬浮超大号 Liquid Glass 液态玻璃胶囊播放器
+          // 全屏动态封面模式：底部悬浮超大号光学染色玻璃舱播放器
           if (isFullCover)
             Positioned(
               left: 16,
@@ -2793,7 +2894,7 @@ class _NowPlayingViewState extends State<_NowPlayingView>
                 duration: controller.duration,
                 isPlaying: controller.isPlaying,
                 cacheManager: controller.artworkCache,
-                height: 82,
+                height: 86,
                 onTapArtwork: controller.openCurrentAlbum,
                 onTapBody: controller.toggleFullScreenDynamicCover,
                 onTapOrb: () =>
