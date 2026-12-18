@@ -446,16 +446,25 @@ class _WheelSurfacePainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width / 2;
 
+    // 极细腻的同心拉丝金属微纹路（CNC 车削触控环质感）
+    final groovePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.65;
+    for (var frac = 0.44; frac <= 0.92; frac += 0.065) {
+      groovePaint.color = bevelHighlight.withValues(alpha: 0.065);
+      canvas.drawCircle(center, radius * frac, groovePaint);
+    }
+
     // 外圈极克制的 1px 金属斜角内高光
     final bevelPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0
+      ..strokeWidth = 1.1
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          bevelHighlight.withValues(alpha: 0.35),
-          innerShadow.withValues(alpha: 0.25),
+          bevelHighlight.withValues(alpha: 0.42),
+          innerShadow.withValues(alpha: 0.28),
         ],
       ).createShader(Rect.fromCircle(center: center, radius: radius - 1));
     canvas.drawCircle(center, radius - 1.2, bevelPaint);

@@ -167,7 +167,13 @@ class _PodFullScreenShell extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [skin.chassisHighlight, skin.chassis],
+          stops: const [0.0, 0.50, 0.88, 1.0],
+          colors: [
+            skin.chassisHighlight,
+            skin.chassis,
+            Color.lerp(skin.chassis, skin.screenBezel, 0.35) ?? skin.chassis,
+            skin.chassis,
+          ],
         ),
         image: (skin.chassisBgBytes != null && skin.chassisBgBytes!.isNotEmpty)
             ? DecorationImage(
@@ -188,9 +194,37 @@ class _PodFullScreenShell extends StatelessWidget {
               safeTopInset: padding.top,
             ),
           ),
-          // 分割线 + 下半屏饱满大尺寸虚拟 Click Wheel（占 51% 高度）
+          // CNC 沉降式接缝（暗槽 + 下缘高光切边）+ 下半屏饱满大尺寸虚拟 Click Wheel（占 51% 高度）
           if (!hideWheel) ...[
-            Container(height: 1.2, color: skin.chassisBorder),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  height: 1.5,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        skin.chassisBorder.withValues(alpha: 0.45),
+                        skin.screenBezel.withValues(alpha: 0.9),
+                        skin.chassisBorder.withValues(alpha: 0.45),
+                      ],
+                    ),
+                  ),
+                ),
+                Container(
+                  height: 1.0,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        skin.chassisHighlight.withValues(alpha: 0.05),
+                        skin.chassisHighlight.withValues(alpha: 0.35),
+                        skin.chassisHighlight.withValues(alpha: 0.05),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
             Expanded(
               flex: 51,
               child: Padding(
@@ -203,12 +237,30 @@ class _PodFullScreenShell extends StatelessWidget {
                           constraints.maxHeight * 0.82,
                         )
                         .clamp(190.0, 320.0);
-                    return Center(
-                      child: ClickWheel(
-                        skin: skin,
-                        inputBus: inputBus,
-                        size: wheelSize,
-                      ),
+                    return Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        // 转盘底部极克制的机身径向氛围衬底
+                        Container(
+                          width: wheelSize * 1.18,
+                          height: wheelSize * 1.18,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              colors: [
+                                skin.screenBezel.withValues(alpha: 0.30),
+                                skin.chassis.withValues(alpha: 0.0),
+                              ],
+                              stops: const [0.45, 1.0],
+                            ),
+                          ),
+                        ),
+                        ClickWheel(
+                          skin: skin,
+                          inputBus: inputBus,
+                          size: wheelSize,
+                        ),
+                      ],
                     );
                   },
                 ),

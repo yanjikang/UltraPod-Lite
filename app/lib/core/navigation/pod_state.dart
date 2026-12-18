@@ -1028,6 +1028,10 @@ class PodController extends ChangeNotifier {
 
   PodPageType get currentPage => _stack.last.pageType;
   String get currentTitle => _stack.last.title;
+  String? get parentTitle =>
+      _stack.length >= 2 ? _stack[_stack.length - 2].title : null;
+  List<String> get breadcrumbTitles =>
+      _stack.map((f) => f.title).toList(growable: false);
   int get selectedIndex => _stack.last.selectedIndex;
   int get stackDepth => _stack.length;
   bool get lastTransitionIsPush => _lastTransitionIsPush;
