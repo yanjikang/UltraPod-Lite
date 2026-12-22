@@ -15,6 +15,7 @@ pub const TARGET_APP_NAME: &str = "UltraPod-Lite";
 pub const ULTRAPOD_BUNDLE_ID: &str = "com.ultrapod.ultrapodLite";
 pub const SERVICE_NAME: &str = "com.ultrapod.installer";
 pub const DEFAULT_ANISETTE_URL: &str = "https://ani.sidestore.io";
+pub const DEFAULT_GITHUB_REPO: &str = "yanjikang/UltraPod-Lite";
 pub const UNSIGNED_IPA_ASSET_NAME: &str = "UltraPod-Lite-unsigned.ipa";
 pub const UNSIGNED_IPA_SHA256_ASSET_NAME: &str = "UltraPod-Lite-unsigned.ipa.sha256";
 pub const CACHED_LATEST_IPA_NAME: &str = "UltraPod-Lite-latest.ipa";

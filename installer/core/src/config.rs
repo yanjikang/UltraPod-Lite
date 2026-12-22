@@ -1,6 +1,6 @@
 use crate::error::{InstallerError, Result};
 use crate::util::write_private_file;
-use crate::DEFAULT_ANISETTE_URL;
+use crate::{DEFAULT_ANISETTE_URL, DEFAULT_GITHUB_REPO};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
@@ -102,7 +102,7 @@ impl Default for InstallerConfig {
     fn default() -> Self {
         Self {
             anisette_url: DEFAULT_ANISETTE_URL.to_string(),
-            github_repo: None,
+            github_repo: Some(DEFAULT_GITHUB_REPO.to_string()),
             last_local_ipa: None,
             auto_renew_enabled: true,
             renew_threshold_days: 2,
