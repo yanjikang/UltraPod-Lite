@@ -93,7 +93,8 @@ impl SetupOrchestrator {
     ) -> Result<(AccountMeta, Option<PendingTwoFactor>)> {
         let cfg = InstallerConfig::load(&self.paths)?;
         let store = AccountStore::new(self.paths.clone(), KeyringVault);
-        let outcome = login_apple_id(&self.http, &cfg.anisette_url, apple_id, password).await?;
+        let outcome =
+            login_apple_id(&self.http, &cfg.anisette_url, &self.paths, apple_id, password).await?;
 
         match outcome {
             LoginOutcome::TwoFactorRequired(pending) => {
@@ -110,7 +111,7 @@ impl SetupOrchestrator {
                 Ok((meta, Some(pending)))
             }
             LoginOutcome::Authenticated(session) => {
-                let anisette = fetch_anisette(&self.http, &cfg.anisette_url).await?;
+                let anisette = fetch_anisette(&self.http, &cfg.anisette_url, &self.paths).await?;
                 let portal = DeveloperPortalClient::new(&self.http, &session, &anisette);
                 let teams = portal.list_teams().await.unwrap_or_default();
                 let team = teams.into_iter().next();
@@ -135,7 +136,7 @@ impl SetupOrchestrator {
             .load_session_json()?
             .ok_or_else(|| InstallerError::Auth("no pending 2FA session found".into()))?;
         let pending: PendingTwoFactor = serde_json::from_str(&pending_raw)?;
-        submit_two_factor_code(&self.http, &pending, code).await?;
+        submit_two_factor_code(&self.http, &self.paths, &pending, code).await?;
 
         // Re-authenticate with saved credentials to obtain full Xcode session tokens.
         let apple_id = store
@@ -198,7 +199,7 @@ impl SetupOrchestrator {
             "Refreshing Apple ID session & Anisette headers...",
         ));
         let (session, account_meta) = self.load_or_refresh_session().await?;
-        let anisette = fetch_anisette(&self.http, &cfg.anisette_url).await?;
+        let anisette = fetch_anisette(&self.http, &cfg.anisette_url, &self.paths).await?;
         let portal = DeveloperPortalClient::new(&self.http, &session, &anisette);
 
         let teams = portal.list_teams().await?;

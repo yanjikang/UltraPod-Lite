@@ -2,6 +2,8 @@ use chrono::Utc;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::sync::Arc;
+use ultrapod_installer_core::apple::anisette::fetch_anisette;
+use ultrapod_installer_core::apple::gsa::build_apple_http_client;
 use ultrapod_installer_core::config::{
     validate_anisette_url, validate_github_repo, InstallerConfig, InstallerPaths,
 };
@@ -70,6 +72,8 @@ enum Commands {
         #[arg(long)]
         repo: Option<String>,
     },
+    /// Provision and verify private Anisette v3 headers for this machine
+    CheckAnisette,
 }
 
 #[derive(Subcommand)]
@@ -247,6 +251,18 @@ async fn run() -> ultrapod_installer_core::error::Result<()> {
             let client = reqwest::Client::new();
             let release = fetch_latest_github_release(&client, &target_repo).await?;
             println!("{}", serde_json::to_string_pretty(&release)?);
+        }
+        Commands::CheckAnisette => {
+            let cfg = InstallerConfig::load(&paths)?;
+            let client = build_apple_http_client()?;
+            let data = fetch_anisette(&client, &cfg.anisette_url, &paths).await?;
+            println!(
+                "Anisette v3 OK: device_id={} rinfo={} otp_len={} mid_len={}",
+                data.device_id,
+                data.routing_info,
+                data.one_time_password.len(),
+                data.machine_id.len()
+            );
         }
     }
 

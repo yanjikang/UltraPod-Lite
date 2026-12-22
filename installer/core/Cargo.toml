@@ -24,3 +24,4 @@ srp.workspace = true
 rcgen.workspace = true
 idevice.workspace = true
 apple-codesign.workspace = true
+tokio-tungstenite.workspace = true

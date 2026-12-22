@@ -50,6 +50,10 @@ impl InstallerPaths {
         self.home.join("phones.json")
     }
 
+    pub fn anisette_state_path(&self) -> PathBuf {
+        self.home.join("anisette_v3.json")
+    }
+
     pub fn cache_dir(&self) -> PathBuf {
         self.home.join("cache")
     }

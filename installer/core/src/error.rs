@@ -49,7 +49,10 @@ pub enum InstallerError {
     #[error("Installed app identity does not match recorded setup entry: {0}")]
     IdentityMismatch(String),
 
-    #[error("Apple account is temporarily rate-limited until {0}")]
+    #[error("Apple ID 已因安全原因被苹果临时锁定，请先前往 https://iforgot.apple.com 解锁后再重试（解锁前请勿反复点登录）。苹果返回：{0}")]
+    AccountLocked(String),
+
+    #[error("Apple account is temporarily rate-limited: {0}")]
     RateLimited(String),
 
     #[error("Another install or renewal task is currently in progress")]

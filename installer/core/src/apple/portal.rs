@@ -551,6 +551,7 @@ mod tests {
             locale: "en_US".into(),
             time_zone: "UTC".into(),
             client_info: "info".into(),
+            user_agent: "akd/1.0".into(),
         };
         let portal = DeveloperPortalClient::new(&client, &session, &anisette);
         let err = portal

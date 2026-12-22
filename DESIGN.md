@@ -120,7 +120,7 @@
   - **凭据与安全防护**：Apple 密码与会话仅存系统钥匙串（`keyring`），本地状态文件收紧访问权限，日志落盘具备脱敏断言确保不输出邮箱/密码/令牌；替换已有开发证书必须用户显式确认。
 - **已审批依赖清单**：
   - Rust 基础：`tokio`、`reqwest`、`serde`、`serde_json`、`plist`、`zip`、`chrono`、`thiserror`、`tracing`、`clap`、`keyring`
-  - Apple 认证与签名：`idevice`、`apple-codesign`、`srp`、`pbkdf2`、`aes`、`cbc`、`sha2`、`hmac`、`rcgen`
+  - Apple 认证与签名：`idevice`、`apple-codesign`、`srp`、`pbkdf2`、`aes`、`cbc`、`sha2`、`hmac`、`rcgen`、`tokio-tungstenite`（Anisette v3 独立设备身份签发 WebSocket）
   - Tauri 2 与前端壳：`tauri`（v2）、`tauri-plugin-log`、`tauri-plugin-dialog`、`react`、`react-dom`、`@tauri-apps/api`（v2）、`vite`、`typescript`
 
 ---

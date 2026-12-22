@@ -1,4 +1,5 @@
 use crate::apple::anisette::{fetch_anisette, AnisetteData};
+use crate::config::InstallerPaths;
 use crate::error::{InstallerError, Result};
 use crate::util::{base64_encode, hex_encode};
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
@@ -6,6 +7,7 @@ use apple_codesign::KnownCertificate;
 use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, Mac};
 use pbkdf2::pbkdf2_hmac;
+use reqwest::header::HeaderValue;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use srp::client::SrpClient;
@@ -25,7 +27,7 @@ const XCODE_APP_TOKEN_KEY: &str = "com.apple.gs.xcode.auth";
 /// Required because `gsa.apple.com` is issued by `Apple Server Authentication CA` -> `Apple Root CA - G3`,
 /// which is not present in Mozilla `webpki-roots` or the default Windows trust store.
 pub fn build_apple_http_client() -> Result<reqwest::Client> {
-    let mut builder = reqwest::Client::builder();
+    let mut builder = reqwest::Client::builder().http1_title_case_headers();
     for root in KnownCertificate::all_roots() {
         let der = root
             .encode_der()
@@ -146,10 +148,9 @@ async fn post_gsa_plist(
         reqwest::header::ACCEPT,
         reqwest::header::HeaderValue::from_static("*/*"),
     );
-    headers.insert(
-        reqwest::header::USER_AGENT,
-        reqwest::header::HeaderValue::from_static("akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0"),
-    );
+    let ua = HeaderValue::from_str(&anisette.user_agent)
+        .unwrap_or_else(|_| HeaderValue::from_static("akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0"));
+    headers.insert(reqwest::header::USER_AGENT, ua);
 
     let resp_bytes = client
         .post(GSA_ENDPOINT)
@@ -181,7 +182,10 @@ async fn post_gsa_plist(
                 .get("em")
                 .and_then(|v| v.as_string())
                 .unwrap_or("unknown Apple auth error");
-            if ec == -20209 || ec == -22421 {
+            if ec == -20209 {
+                return Err(InstallerError::AccountLocked(em.to_string()));
+            }
+            if ec == -22421 {
                 return Err(InstallerError::RateLimited(em.to_string()));
             }
             return Err(InstallerError::Auth(format!("Apple GSA error ({ec}): {em}")));
@@ -294,10 +298,11 @@ fn compute_apple_srp_proof(
 pub async fn login_apple_id(
     client: &reqwest::Client,
     anisette_url: &str,
+    paths: &InstallerPaths,
     apple_id: &str,
     password: &str,
 ) -> Result<LoginOutcome> {
-    let anisette = fetch_anisette(client, anisette_url).await?;
+    let anisette = fetch_anisette(client, anisette_url, paths).await?;
     let srp_client = SrpClient::<Sha256>::new(&G_2048);
     let n_len = G_2048.n.to_bytes_be().len();
     let (private_a, a_pub) = generate_ephemeral_a(&srp_client, n_len);
@@ -415,6 +420,7 @@ pub async fn login_apple_id(
 /// Submits a 6-digit Apple two-factor authentication code for a pending GSA session.
 pub async fn submit_two_factor_code(
     client: &reqwest::Client,
+    paths: &InstallerPaths,
     pending: &PendingTwoFactor,
     code: &str,
 ) -> Result<()> {
@@ -424,7 +430,7 @@ pub async fn submit_two_factor_code(
             "2FA security code must be a 6-digit number".into(),
         ));
     }
-    let anisette = fetch_anisette(client, &pending.anisette_url).await?;
+    let anisette = fetch_anisette(client, &pending.anisette_url, paths).await?;
     let mut headers = anisette.to_header_map()?;
     let identity_token = base64_encode(format!("{}:{}", pending.adsid, pending.idms_token).as_bytes());
     headers.insert(
