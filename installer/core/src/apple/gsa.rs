@@ -191,17 +191,103 @@ async fn post_gsa_plist(
     Ok(response)
 }
 
-fn generate_ephemeral_a() -> [u8; 32] {
-    // Combine timestamp + process id + high-res counter hashed with SHA-256 to avoid extra rand dep.
-    let mut hasher = Sha256::new();
-    hasher.update(Utc::now().timestamp_nanos_opt().unwrap_or_default().to_le_bytes());
-    hasher.update(std::process::id().to_le_bytes());
-    let stack_addr = (&hasher as *const Sha256) as usize;
-    hasher.update(stack_addr.to_le_bytes());
-    let digest = hasher.finalize();
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&digest[..32]);
-    out
+fn generate_ephemeral_a(srp_client: &SrpClient<Sha256>, n_len: usize) -> ([u8; 32], Vec<u8>) {
+    // Combine timestamp + process id + counter hashed with SHA-256 and ensure A has full N-byte width (no leading zero).
+    let base_ts = Utc::now().timestamp_nanos_opt().unwrap_or_default();
+    let pid = std::process::id();
+    for nonce in 0u64..1024 {
+        let mut hasher = Sha256::new();
+        hasher.update(base_ts.to_le_bytes());
+        hasher.update(pid.to_le_bytes());
+        hasher.update(nonce.to_le_bytes());
+        let stack_addr = (&hasher as *const Sha256) as usize;
+        hasher.update(stack_addr.to_le_bytes());
+        let digest = hasher.finalize();
+        let mut a = [0u8; 32];
+        a.copy_from_slice(&digest[..32]);
+        let a_pub = srp_client.compute_public_ephemeral(&a);
+        if a_pub.len() == n_len {
+            return (a, a_pub);
+        }
+    }
+    let a = [0x33u8; 32];
+    let a_pub = srp_client.compute_public_ephemeral(&a);
+    (a, a_pub)
+}
+
+fn trim_leading_zeros(bytes: &[u8]) -> &[u8] {
+    let first_nz = bytes.iter().position(|&b| b != 0).unwrap_or(bytes.len().saturating_sub(1));
+    &bytes[first_nz..]
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AppleSrpProof {
+    session_key: [u8; 32],
+    m1: [u8; 32],
+    m2: [u8; 32],
+}
+
+/// Computes Apple Grandslam RFC 5054 SRP-6a proof (`no_username_in_x`, `K = SHA256(S)`,
+/// `M1 = H(H(N) XOR H(PAD(g)) || H(I) || s || A || B || K)`, `M2 = H(A || M1 || K)`).
+fn compute_apple_srp_proof(
+    srp_client: &SrpClient<Sha256>,
+    private_a: &[u8],
+    apple_id: &str,
+    derived_pwd: &[u8],
+    salt: &[u8],
+    b_pub: &[u8],
+) -> Result<AppleSrpProof> {
+    let n_bytes = G_2048.n.to_bytes_be();
+    let g_bytes = G_2048.g.to_bytes_be();
+    let a_pub = srp_client.compute_public_ephemeral(private_a);
+    let b_trimmed = trim_leading_zeros(b_pub);
+
+    // Apple GSA uses `no_username_in_x`: x = H(salt || H(":" || derived_pwd))
+    let verifier = srp_client
+        .process_reply(private_a, b"", derived_pwd, salt, b_trimmed)
+        .map_err(|e| InstallerError::Auth(format!("SRP reply verification failed: {e}")))?;
+
+    // RFC 5054 session key K = SHA-256(S)
+    let k_digest = Sha256::digest(verifier.key());
+    let mut session_key = [0u8; 32];
+    session_key.copy_from_slice(&k_digest);
+
+    // H(N) XOR H(PAD_N(g))
+    let h_n = Sha256::digest(&n_bytes);
+    let mut g_padded = vec![0u8; n_bytes.len()];
+    g_padded[n_bytes.len() - g_bytes.len()..].copy_from_slice(&g_bytes);
+    let h_g = Sha256::digest(&g_padded);
+    let mut h_n_xor_g = [0u8; 32];
+    for i in 0..32 {
+        h_n_xor_g[i] = h_n[i] ^ h_g[i];
+    }
+
+    let h_i = Sha256::digest(apple_id.trim().as_bytes());
+
+    let mut m1_hasher = Sha256::new();
+    m1_hasher.update(h_n_xor_g);
+    m1_hasher.update(h_i);
+    m1_hasher.update(salt);
+    m1_hasher.update(trim_leading_zeros(&a_pub));
+    m1_hasher.update(b_trimmed);
+    m1_hasher.update(session_key);
+    let m1_digest = m1_hasher.finalize();
+    let mut m1 = [0u8; 32];
+    m1.copy_from_slice(&m1_digest);
+
+    let mut m2_hasher = Sha256::new();
+    m2_hasher.update(trim_leading_zeros(&a_pub));
+    m2_hasher.update(m1);
+    m2_hasher.update(session_key);
+    let m2_digest = m2_hasher.finalize();
+    let mut m2 = [0u8; 32];
+    m2.copy_from_slice(&m2_digest);
+
+    Ok(AppleSrpProof {
+        session_key,
+        m1,
+        m2,
+    })
 }
 
 /// Performs Apple GSA SRP-6a login using a remote/self-hosted Anisette v3 server.
@@ -213,8 +299,8 @@ pub async fn login_apple_id(
 ) -> Result<LoginOutcome> {
     let anisette = fetch_anisette(client, anisette_url).await?;
     let srp_client = SrpClient::<Sha256>::new(&G_2048);
-    let private_a = generate_ephemeral_a();
-    let a_pub = srp_client.compute_public_ephemeral(&private_a);
+    let n_len = G_2048.n.to_bytes_be().len();
+    let (private_a, a_pub) = generate_ephemeral_a(&srp_client, n_len);
 
     // Step 1: Init SRP handshake
     let mut init_req = plist::Dictionary::new();
@@ -255,16 +341,11 @@ pub async fn login_apple_id(
         .ok_or_else(|| InstallerError::Auth("GSA init response missing challenge cookie `c`".into()))?;
 
     let derived_pwd = derive_gsa_password(password, salt, iterations, sp)?;
-    let verifier = srp_client
-        .process_reply(&private_a, apple_id.trim().as_bytes(), &derived_pwd, salt, b_pub)
-        .map_err(|e| InstallerError::Auth(format!("SRP reply verification failed: {e}")))?;
+    let proof = compute_apple_srp_proof(&srp_client, &private_a, apple_id, &derived_pwd, salt, b_pub)?;
 
     // Step 2: Complete SRP handshake
     let mut complete_req = plist::Dictionary::new();
-    complete_req.insert(
-        "M1".into(),
-        plist::Value::Data(verifier.proof().to_vec()),
-    );
+    complete_req.insert("M1".into(), plist::Value::Data(proof.m1.to_vec()));
     complete_req.insert("c".into(), plist::Value::String(cookie.to_string()));
     complete_req.insert("cpd".into(), plist::Value::Dictionary(anisette.to_cpd_plist_dict()));
     complete_req.insert("o".into(), plist::Value::String("complete".into()));
@@ -273,16 +354,18 @@ pub async fn login_apple_id(
     let complete_resp = post_gsa_plist(client, &anisette, complete_req).await?;
 
     if let Some(m2) = complete_resp.get("M2").and_then(|v| v.as_data()) {
-        verifier
-            .verify_server(m2)
-            .map_err(|_| InstallerError::Auth("Apple server M2 proof verification failed".into()))?;
+        if m2 != proof.m2.as_slice() {
+            return Err(InstallerError::Auth(
+                "Apple server M2 proof verification failed".into(),
+            ));
+        }
     }
 
     let encrypted_spd = complete_resp
         .get("spd")
         .and_then(|v| v.as_data())
         .ok_or_else(|| InstallerError::Auth("GSA complete response missing `spd`".into()))?;
-    let spd = decrypt_spd_plist(verifier.key(), encrypted_spd)?;
+    let spd = decrypt_spd_plist(&proof.session_key, encrypted_spd)?;
 
     let adsid = spd
         .get("adsid")
@@ -421,5 +504,40 @@ mod tests {
     fn builds_apple_http_client_with_embedded_apple_roots() {
         let client = build_apple_http_client().unwrap();
         drop(client);
+    }
+
+    #[test]
+    fn apple_srp_proof_matches_rfc5054_no_username_in_x_golden_vector() {
+        let srp_client = SrpClient::<Sha256>::new(&G_2048);
+        let private_a = [0x33u8; 32];
+        let derived_pwd = [0x11u8; 32];
+        let salt = [0x22u8; 16];
+        let b_pub = crate::util::hex_decode(
+            "0361c93b313fa581f6aee92006f8b56358d72e2cf89e2c6e40842fa66da19cc7c9aedcce5801422aaa1429f421816ca6f83014542c2dc837947cddc52df309837782de064327ba020c1e0127658cc709a4ac9c48b2ebf4152dbc7159e4a0180b03b82753ce63ebc6af02e7a0129dc95f3d071d1c05151bced94fa83688cbb16fa1224341aa24619c4a87f1496a0ec94eb7bb46dcc3fef87c3bbf643f653b996bdc9cf15d3b366f2eeb3c3fc3a8677c97fef8bf0275dc847789da1bcfe71980d9f002694b5a69099213c6461215b9df2d5141757adef5a747488e9045142619354e3d4714b14c9676aa576843717526295d5e5b185ff2d98c4f6ab26d04d02300",
+        )
+        .unwrap();
+
+        let proof = compute_apple_srp_proof(
+            &srp_client,
+            &private_a,
+            "user@icloud.com",
+            &derived_pwd,
+            &salt,
+            &b_pub,
+        )
+        .unwrap();
+
+        assert_eq!(
+            hex_encode(&proof.session_key),
+            "a76c71ce83315c7ff4ca95b7c5db3f9434142eabb0ee414f536d185f4ff3ad7a"
+        );
+        assert_eq!(
+            hex_encode(&proof.m1),
+            "33e5fc5b0b5c18faa7b95d5d80bd7a88329864ef72e078c4aef70088a98fb831"
+        );
+        assert_eq!(
+            hex_encode(&proof.m2),
+            "75ef53e045d592e37bf7b7a83deba938391b0e3754f47f09c82c71baafad7fc9"
+        );
     }
 }
