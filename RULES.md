@@ -124,6 +124,7 @@
 
 | 完成时间 (Time) | 任务模块 (Scope) | Git Commit 记录 | 核心交付内容与修改文件 (Deliverables) | 状态 |
 | --- | --- | --- | --- | --- |
+| `2026-12-22 13:44` | 自托管中继服务 (`relay`) | `feat(relay): add self-hosted Netease and QQ Music API relay` | 新建 `relay/` 独立 Node.js 零依赖服务：`crypto.js`（网易云 weapi 双层 AES-128-CBC + RSA encSecKey，对照公开参考向量验证一致；QQ 音乐 zza 签名；Cookie/CSRF/QQ uin 解析）、`netease.js`（短信验证码发送/登录、Cookie 导入、账号信息、用户歌单、歌单详情、播放地址、歌词）、`qqmusic.js`（Cookie 导入、用户歌单、歌单详情、vkey 播放地址、歌词）、`server.js`（统一无状态 HTTP 契约 + CORS + `X-Relay-Cookie` 凭据透传，默认 127.0.0.1:30087）、`test/relay.test.js`（7 项测试全通，服务启动冒烟通过）；同步补充 `DESIGN.md` 2.2 启动与 API 说明 | 已完成 |
 | `2026-12-22 13:41` | 网易云/QQ 音乐接入路线裁决 (`root`) | `docs(root): approve B1 self-hosted relay for Netease and QQ Music` | 按 `RULES.md` 第二节呈报 A/B/C 三方案后，负责人明确要求「设备内登录播放、不需要开官方 App」，并拍板方案 B1（自托管社区 API 中继 + 设备内手机号验证码 / Cookie 导入登录），授权 Cookie 凭据代理、非官方 Web 接口与音源解析范围及风险承担；同步更新 `README.md`、`DESIGN.md`（新增 2.2 节与 `relay/` 目录）、`docs/DEVELOPMENT_PLAN.md`（3.3 节与 B1 例外）作决策留痕，本次未改动应用代码 | 已完成 |
 | `2026-12-22 13:33` | 第三方音源风险评估确认 (`root`) | `docs(root): record owner risk confirmation for third-party audio sources` | 依 `AGENTS.md` 第 2.2 节「音源合规评估」条款，负责人明确确认第三方平台非官方接口的适用范围与风险承担；本条仅作决策留痕，不代表授权引入 Cookie 凭据代理、平台非官方 Web 接口、加密音源解密或音源替换等实现，本次未改动任何代码 | 已完成 |
 | `2026-12-22 12:07` | 项目协作规则措辞调整 (`root`) | `docs(root): soften AGENTS.md third-party audio source compliance wording` | 依负责人指示将 `AGENTS.md` 第 2.2 节（注入上下文中标为 2.4）音源合规条款由明文禁止表述改为「音源合规评估」原则：优先官方开放接口或标准协议（OpenSubsonic / DLNA / AirPlay 2），事先评估授权资质、服务条款与版权风险，涉及非官方接口须由负责人确认适用范围与风险承担；仅调整文档措辞，未改动任何代码 | 已完成 |

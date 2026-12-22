@@ -102,6 +102,8 @@
   - QQ 音乐：Cookie 导入登录（浏览器登录一次后导入 Cookie，设备内不跳转官方 App）；手机号验证码登录受上游风控限制，暂不提供。
 - **状态隔离**：`AudioSourceType` 新增 `netease`、`qqMusic`，沿用 `AudioSourceAdapter` 契约与按音源独立的曲库/歌单/收藏/队列/断点隔离。
 - **能力边界与限制**：仅支持个人自用的账号曲库只读与播放；不绕过会员/DRM 限制，付费音源可能仅返回试听片段或不可播放；非官方接口无 SLA，平台风控可能导致登录或取流失效，需随上游协议变化维护。
+- **启动与验收**：`cd relay && npm start`（默认监听 `127.0.0.1:30087`，可用 `PORT`/`HOST` 覆盖）；`npm test` 运行零依赖 `node:test` 单元测试（weapi 加密向量、QQ 签名、Cookie 解析与 HTTP 路由契约）。
+- **统一 API 契约**：`GET /health`；`POST /api/{netease|qqMusic}/auth/sms/send|login`（仅网易云）；`POST /api/{source}/auth/cookie`；`GET /api/{source}/auth/status|playlists|playlist/{id}|track/{id}/url|track/{id}/lyric`。登录态通过 `X-Relay-Cookie` 请求头由设备端逐次携带，中继无状态、不落盘凭据。
 - **合规边界**：凭据仅存于设备本地与自托管中继（不上传第三方），不作为公共服务分发；如后续取得官方 OpenAPI 合作资质，应切换至方案 A 并裁剪本中继实现。
 
 ---
