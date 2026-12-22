@@ -9,7 +9,9 @@ enum AudioSourceType {
   appleMusic('Apple Music', 'APPLE', Icons.music_note),
   soundcloud('SoundCloud', 'SCLOUD', Icons.cloud_outlined),
   jamendo('Jamendo', 'JAMENDO', Icons.album_outlined),
-  internetArchive('Internet Archive', 'ARCHIVE', Icons.public);
+  internetArchive('Internet Archive', 'ARCHIVE', Icons.public),
+  netease('网易云音乐', 'NETEASE', Icons.disc_full),
+  qqMusic('QQ 音乐', 'QQMUSIC', Icons.queue_music);
 
   final String label;
   final String badge;
