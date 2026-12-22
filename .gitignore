@@ -35,8 +35,12 @@ app/android/app/profile/
 app/android/app/release/
 *.iml
 
-# Rust (hardware-daemon)
+# Rust (hardware-daemon & installer)
 hardware-daemon/target/
+installer/target/
+installer/app/node_modules/
+installer/app/dist/
+installer/app/src-tauri/gen/
 **/*.rs.bk
 
 # Hardware / PCB temp
