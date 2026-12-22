@@ -11,6 +11,13 @@ on:
         description: '可选：覆盖构建号 (CFBundleVersion，如 1)'
         required: false
         default: ''
+      release_tag:
+        description: '可选：同时发布并附加到指定 GitHub Release 标签（如 v1.0.0）'
+        required: false
+        default: ''
+  release:
+    types:
+      - published
   push:
     branches:
       - main
@@ -20,7 +27,7 @@ on:
       - '.github/workflows/build-ios-ipa.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-ios-ipa:
@@ -86,12 +93,30 @@ jobs:
           cp -R "$APP_PATH" build/ios/ipa/Payload/Runner.app
           cd build/ios/ipa
           zip -r -9 UltraPod-Lite-unsigned.ipa Payload
-          ls -lh UltraPod-Lite-unsigned.ipa
+          shasum -a 256 UltraPod-Lite-unsigned.ipa > UltraPod-Lite-unsigned.ipa.sha256
+          ls -lh UltraPod-Lite-unsigned.ipa UltraPod-Lite-unsigned.ipa.sha256
+          cat UltraPod-Lite-unsigned.ipa.sha256
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: UltraPod-Lite-ios-unsigned-ipa
-          path: app/build/ios/ipa/UltraPod-Lite-unsigned.ipa
+          path: |
+            app/build/ios/ipa/UltraPod-Lite-unsigned.ipa
+            app/build/ios/ipa/UltraPod-Lite-unsigned.ipa.sha256
           retention-days: 30
           if-no-files-found: error
+
+      - name: Attach unsigned IPA to GitHub Release
+        if: github.event_name == 'release' || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag }}
+        run: |
+          if ! gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            gh release create "$TARGET_TAG" --title "UltraPod-Lite $TARGET_TAG" --generate-notes
+          fi
+          gh release upload "$TARGET_TAG" \
+            build/ios/ipa/UltraPod-Lite-unsigned.ipa \
+            build/ios/ipa/UltraPod-Lite-unsigned.ipa.sha256 \
+            --clobber
