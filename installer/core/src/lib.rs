@@ -1,8 +1,12 @@
+pub mod apple;
 pub mod config;
+pub mod device;
 pub mod error;
 pub mod ipa_source;
 pub mod keeper;
 pub mod progress;
+pub mod setup;
+pub mod sign;
 pub mod util;
 pub mod vault;
 

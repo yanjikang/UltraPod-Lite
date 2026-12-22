@@ -1,11 +1,15 @@
 use chrono::Utc;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
+use std::sync::Arc;
 use ultrapod_installer_core::config::{
     validate_anisette_url, validate_github_repo, InstallerConfig, InstallerPaths,
 };
+use ultrapod_installer_core::device::discover_devices;
 use ultrapod_installer_core::ipa_source::{fetch_latest_github_release, inspect_ipa};
 use ultrapod_installer_core::keeper::PhonesStore;
+use ultrapod_installer_core::progress::ProgressEvent;
+use ultrapod_installer_core::setup::{InstallOptions, SetupOrchestrator};
 use ultrapod_installer_core::vault::{AccountStore, KeyringVault};
 use ultrapod_installer_core::FREE_APPLE_ID_LIMITS_NOTICE;
 
@@ -35,7 +39,7 @@ enum Commands {
         #[command(subcommand)]
         action: ConfigAction,
     },
-    /// Manage tracked iOS devices and renewal schedules
+    /// Discover connected devices or inspect tracked renewal schedules
     Devices {
         #[command(subcommand)]
         action: DeviceAction,
@@ -45,9 +49,24 @@ enum Commands {
         #[command(subcommand)]
         action: AccountAction,
     },
+    /// Sign and install UltraPod-Lite onto a connected iPhone
+    Install {
+        #[arg(long)]
+        udid: String,
+        #[arg(long)]
+        ipa: PathBuf,
+        #[arg(long, default_value_t = false)]
+        approve_cert_replacement: bool,
+        #[arg(long, default_value_t = true)]
+        enable_wifi_renewal: bool,
+    },
+    /// Run a renewal check/pass across tracked devices
+    Renew {
+        #[arg(long)]
+        ipa: Option<PathBuf>,
+    },
     /// Query latest unsigned IPA release from configured GitHub repository
     CheckRelease {
-        /// Optional owner/repo override
         #[arg(long)]
         repo: Option<String>,
     },
@@ -62,6 +81,7 @@ enum ConfigAction {
 
 #[derive(Subcommand)]
 enum DeviceAction {
+    Scan,
     List,
     CheckDue,
 }
@@ -69,6 +89,7 @@ enum DeviceAction {
 #[derive(Subcommand)]
 enum AccountAction {
     Status,
+    Verify2fa { code: String },
     Logout,
 }
 
@@ -150,6 +171,10 @@ async fn run() -> ultrapod_installer_core::error::Result<()> {
             let cfg = InstallerConfig::load(&paths)?;
             let now = Utc::now();
             match action {
+                DeviceAction::Scan => {
+                    let devices = discover_devices().await?;
+                    println!("{}", serde_json::to_string_pretty(&devices)?);
+                }
                 DeviceAction::List => {
                     let state = store.load()?;
                     println!("{}", serde_json::to_string_pretty(&state.devices)?);
@@ -167,11 +192,50 @@ async fn run() -> ultrapod_installer_core::error::Result<()> {
                     let meta = store.load_meta()?;
                     println!("{}", serde_json::to_string_pretty(&meta)?);
                 }
+                AccountAction::Verify2fa { code } => {
+                    let orchestrator = SetupOrchestrator::new(paths);
+                    let meta = orchestrator.complete_two_factor(&code).await?;
+                    println!("{}", serde_json::to_string_pretty(&meta)?);
+                }
                 AccountAction::Logout => {
                     let meta = store.clear()?;
                     println!("Cleared saved credentials (revision={})", meta.revision);
                 }
             }
+        }
+        Commands::Install {
+            udid,
+            ipa,
+            approve_cert_replacement,
+            enable_wifi_renewal,
+        } => {
+            let orchestrator = SetupOrchestrator::new(paths);
+            let sink = Arc::new(|ev: ProgressEvent| {
+                eprintln!("[{:?} {}%] {}", ev.stage, ev.percent, ev.message);
+            });
+            let record = orchestrator
+                .install_to_device(
+                    &InstallOptions {
+                        udid,
+                        ipa_path: ipa,
+                        approve_certificate_replacement: approve_cert_replacement,
+                        enable_wifi_renewal,
+                    },
+                    false,
+                    &(sink as _),
+                )
+                .await?;
+            println!("{}", serde_json::to_string_pretty(&record)?);
+        }
+        Commands::Renew { ipa } => {
+            let orchestrator = SetupOrchestrator::new(paths);
+            let sink = Arc::new(|ev: ProgressEvent| {
+                eprintln!("[{:?} {}%] {}", ev.stage, ev.percent, ev.message);
+            });
+            let results = orchestrator
+                .run_keeper_pass(ipa.as_deref(), &(sink as _))
+                .await?;
+            println!("{}", serde_json::to_string_pretty(&results)?);
         }
         Commands::CheckRelease { repo } => {
             let cfg = InstallerConfig::load(&paths)?;
