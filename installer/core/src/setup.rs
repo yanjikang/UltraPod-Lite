@@ -1,5 +1,8 @@
 use crate::apple::anisette::fetch_anisette;
-use crate::apple::gsa::{login_apple_id, submit_two_factor_code, AppleSession, LoginOutcome, PendingTwoFactor};
+use crate::apple::gsa::{
+    build_apple_http_client, login_apple_id, submit_two_factor_code, AppleSession, LoginOutcome,
+    PendingTwoFactor,
+};
 use crate::apple::portal::{
     generate_development_csr, team_scoped_bundle_id, DeveloperPortalClient,
 };
@@ -55,9 +58,10 @@ impl Drop for BusyGuard {
 
 impl SetupOrchestrator {
     pub fn new(paths: InstallerPaths) -> Self {
+        let http = build_apple_http_client().unwrap_or_else(|_| reqwest::Client::new());
         Self {
             paths,
-            http: reqwest::Client::new(),
+            http,
             busy: Arc::new(AtomicBool::new(false)),
         }
     }

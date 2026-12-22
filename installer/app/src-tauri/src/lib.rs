@@ -6,6 +6,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
+use ultrapod_installer_core::apple::gsa::build_apple_http_client;
 use ultrapod_installer_core::config::{InstallerConfig, InstallerPaths};
 use ultrapod_installer_core::device::{discover_devices as core_discover_devices, ConnectedDevice};
 use ultrapod_installer_core::ipa_source::{
@@ -360,7 +361,7 @@ pub fn run() {
         .plugin(tauri_plugin_log::Builder::new().build())
         .manage(AppState {
             orchestrator: Arc::clone(&orchestrator),
-            http: reqwest::Client::new(),
+            http: build_apple_http_client().unwrap_or_else(|_| reqwest::Client::new()),
         })
         .setup(move |app| {
             let open_item = MenuItem::with_id(app, "open", "打开 UltraPod Installer", true, None::<&str>)?;

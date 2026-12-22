@@ -2,6 +2,7 @@ use crate::apple::anisette::{fetch_anisette, AnisetteData};
 use crate::error::{InstallerError, Result};
 use crate::util::{base64_encode, hex_encode};
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+use apple_codesign::KnownCertificate;
 use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, Mac};
 use pbkdf2::pbkdf2_hmac;
@@ -18,6 +19,22 @@ type Aes256CbcDec = cbc::Decryptor<aes::Aes256>;
 const GSA_ENDPOINT: &str = "https://gsa.apple.com/grandslam/GsService2";
 const GSA_AUTH_VERIFY_2FA: &str = "https://gsa.apple.com/grandslam/GsService2/validate";
 const XCODE_APP_TOKEN_KEY: &str = "com.apple.gs.xcode.auth";
+
+/// Builds a strict TLS `reqwest::Client` that trusts both standard web roots and
+/// Apple's official Root CAs (`Apple Root CA`, `G2`, `G3`) embedded in `apple-codesign`.
+/// Required because `gsa.apple.com` is issued by `Apple Server Authentication CA` -> `Apple Root CA - G3`,
+/// which is not present in Mozilla `webpki-roots` or the default Windows trust store.
+pub fn build_apple_http_client() -> Result<reqwest::Client> {
+    let mut builder = reqwest::Client::builder();
+    for root in KnownCertificate::all_roots() {
+        let der = root
+            .encode_der()
+            .map_err(|e| InstallerError::Auth(format!("failed to encode Apple root CA DER: {e}")))?;
+        let cert = reqwest::Certificate::from_der(&der)?;
+        builder = builder.add_root_certificate(cert);
+    }
+    Ok(builder.build()?)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppleSession {
@@ -398,5 +415,11 @@ mod tests {
             decrypted.get("GsIdmsToken").and_then(|v| v.as_string()),
             Some("tok-xyz")
         );
+    }
+
+    #[test]
+    fn builds_apple_http_client_with_embedded_apple_roots() {
+        let client = build_apple_http_client().unwrap();
+        drop(client);
     }
 }
