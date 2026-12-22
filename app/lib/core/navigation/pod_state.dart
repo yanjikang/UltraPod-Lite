@@ -10,6 +10,7 @@ import '../../sources/local/local_music_scanner.dart';
 import '../../sources/open/internet_archive_adapter.dart';
 import '../../sources/open/jamendo_source_adapter.dart';
 import '../../sources/open/soundcloud_source_adapter.dart';
+import '../../sources/relay/relay_source_adapter.dart';
 import '../../sources/spotify/spotify_source_adapter.dart';
 import '../../sources/subsonic/subsonic_auth.dart';
 import '../../sources/subsonic/subsonic_client.dart';
@@ -75,6 +76,7 @@ enum PodPageType {
   appleMusicSettings,
   spotifySettings,
   openSourceSettings,
+  relaySettings,
   wheelTextInput,
   speedControl,
   skinPicker,
@@ -122,6 +124,8 @@ class PodController extends ChangeNotifier {
   late final InternetArchiveSourceAdapter internetArchiveAdapter;
   late final JamendoSourceAdapter jamendoAdapter;
   late final SoundCloudSourceAdapter soundCloudAdapter;
+  late final RelaySourceAdapter neteaseAdapter;
+  late final RelaySourceAdapter qqMusicAdapter;
   late final LocalMusicScanner musicScanner;
   late final Map<AudioSourceType, AudioSourceAdapter> _adapters;
 
@@ -216,6 +220,8 @@ class PodController extends ChangeNotifier {
     InternetArchiveSourceAdapter? internetArchiveAdapter,
     JamendoSourceAdapter? jamendoAdapter,
     SoundCloudSourceAdapter? soundCloudAdapter,
+    RelaySourceAdapter? neteaseAdapter,
+    RelaySourceAdapter? qqMusicAdapter,
     LocalLibraryStore? libraryStore,
     ArtworkCacheManager? artworkCache,
     Map<AudioSourceType, AudioSourceAdapter>? adapters,
@@ -237,18 +243,36 @@ class PodController extends ChangeNotifier {
         jamendoAdapter ?? JamendoSourceAdapter(store: this.libraryStore);
     this.soundCloudAdapter =
         soundCloudAdapter ?? SoundCloudSourceAdapter(store: this.libraryStore);
-    musicScanner = LocalMusicScanner(store: this.libraryStore);
-    _adapters = adapters ??
-        createDefaultSourceAdapters(
-          localAdapter: localSourceAdapter,
-          subsonicAdapter: subsonicSourceAdapter,
-          spotifyAdapter: this.spotifyAdapter,
-          appleMusicAdapter: this.appleMusicAdapter,
-          internetArchiveAdapter: this.internetArchiveAdapter,
-          jamendoAdapter: this.jamendoAdapter,
-          soundCloudAdapter: this.soundCloudAdapter,
+    this.neteaseAdapter = neteaseAdapter ??
+        RelaySourceAdapter(
+          sourceType: AudioSourceType.netease,
           store: this.libraryStore,
         );
+    this.qqMusicAdapter = qqMusicAdapter ??
+        RelaySourceAdapter(
+          sourceType: AudioSourceType.qqMusic,
+          store: this.libraryStore,
+        );
+    musicScanner = LocalMusicScanner(store: this.libraryStore);
+    final relayAdapters = <AudioSourceType, AudioSourceAdapter>{
+      AudioSourceType.netease: this.neteaseAdapter,
+      AudioSourceType.qqMusic: this.qqMusicAdapter,
+    };
+    _adapters = adapters != null
+        ? {...relayAdapters, ...adapters}
+        : {
+            ...createDefaultSourceAdapters(
+              localAdapter: localSourceAdapter,
+              subsonicAdapter: subsonicSourceAdapter,
+              spotifyAdapter: this.spotifyAdapter,
+              appleMusicAdapter: this.appleMusicAdapter,
+              internetArchiveAdapter: this.internetArchiveAdapter,
+              jamendoAdapter: this.jamendoAdapter,
+              soundCloudAdapter: this.soundCloudAdapter,
+              store: this.libraryStore,
+            ),
+            ...relayAdapters,
+          };
     _bindStreams();
     ready = _bootstrapCatalogsSync(autoPlayOnBoot: autoPlayOnBoot);
   }
@@ -395,9 +419,13 @@ class PodController extends ChangeNotifier {
       await appleMusicAdapter.restorePersistedState();
       await jamendoAdapter.restorePersistedState();
       await soundCloudAdapter.restorePersistedState();
+      await neteaseAdapter.restorePersistedState();
+      await qqMusicAdapter.restorePersistedState();
       await reloadSourceCatalog(AudioSourceType.subsonic, notify: false);
       await reloadSourceCatalog(AudioSourceType.spotify, notify: false);
       await reloadSourceCatalog(AudioSourceType.appleMusic, notify: false);
+      await reloadSourceCatalog(AudioSourceType.netease, notify: false);
+      await reloadSourceCatalog(AudioSourceType.qqMusic, notify: false);
       await _restorePersistedSourceSessions();
     } catch (_) {
       // 忽略无权限环境，回退内置演示曲库
@@ -406,11 +434,14 @@ class PodController extends ChangeNotifier {
     final initialState = playbackState;
     final track = initialState.currentTrack;
     if (track != null) {
-      await playerEngine.loadTrack(
-        track,
-        initialPosition: initialState.position,
-        autoPlay: autoPlayOnBoot,
-      );
+      final playable = await _resolveRelayTrackIfNeeded(track);
+      if (playable != null) {
+        await playerEngine.loadTrack(
+          playable,
+          initialPosition: initialState.position,
+          autoPlay: autoPlayOnBoot,
+        );
+      }
     }
     notifyListeners();
   }
@@ -510,9 +541,10 @@ class PodController extends ChangeNotifier {
     String initialValue = '',
     bool obscureText = false,
     bool isUrlField = false,
+    bool preferNativeKeyboard = false,
     required Future<void> Function(String value) onSubmitted,
   }) {
-    _wheelInputSession = WheelTextInputSession(
+    final session = WheelTextInputSession(
       title: title,
       hint: hint,
       initialValue: initialValue,
@@ -520,6 +552,8 @@ class PodController extends ChangeNotifier {
       isUrlField: isUrlField,
       onSubmitted: onSubmitted,
     );
+    if (preferNativeKeyboard) session.requestNativeDialog = true;
+    _wheelInputSession = session;
     _push(PodPageType.wheelTextInput, title);
   }
 
@@ -853,15 +887,23 @@ class PodController extends ChangeNotifier {
   }
 
   Future<void> _hydrateLyricsIfNeeded(TrackModel track) async {
-    if (track.sourceType != AudioSourceType.subsonic) return;
-    if (!subsonicSourceAdapter.config.isConfigured) return;
     try {
-      final lrc = await subsonicSourceAdapter.fetchAndCacheLyrics(track);
+      String? lrc;
+      if (track.sourceType == AudioSourceType.subsonic) {
+        if (!subsonicSourceAdapter.config.isConfigured) return;
+        lrc = await subsonicSourceAdapter.fetchAndCacheLyrics(track);
+      } else if (track.sourceType == AudioSourceType.netease ||
+          track.sourceType == AudioSourceType.qqMusic) {
+        lrc = await _relayAdapterFor(track.sourceType).fetchLyrics(track);
+      } else {
+        return;
+      }
       if (lrc == null || lrc.isEmpty || lrc == track.lyrics) return;
 
-      final subAlbums = _albumsBySource[AudioSourceType.subsonic];
-      if (subAlbums != null) {
-        _albumsBySource[AudioSourceType.subsonic] = subAlbums
+      final source = track.sourceType;
+      final albums = _albumsBySource[source];
+      if (albums != null) {
+        _albumsBySource[source] = albums
             .map(
               (a) => a.copyWith(
                 tracks: a.tracks
@@ -872,9 +914,9 @@ class PodController extends ChangeNotifier {
             .toList(growable: false);
       }
 
-      final state = _playbackBySource[AudioSourceType.subsonic];
+      final state = _playbackBySource[source];
       if (state != null) {
-        _playbackBySource[AudioSourceType.subsonic] = state.copyWith(
+        _playbackBySource[source] = state.copyWith(
           queue: state.queue
               .map((t) => t.id == track.id ? t.copyWith(lyrics: lrc) : t)
               .toList(growable: false),
@@ -882,6 +924,136 @@ class PodController extends ChangeNotifier {
       }
       notifyListeners();
     } catch (_) {}
+  }
+
+  /// 自托管中继音源辅助方法（网易云 / QQ 音乐共用，严格按音源隔离状态）
+  RelaySourceAdapter _relayAdapterFor(AudioSourceType source) =>
+      source == AudioSourceType.qqMusic ? qqMusicAdapter : neteaseAdapter;
+
+  /// 当前正在配置的中继音源（供设置页右侧预览读取）
+  AudioSourceType get previewedRelaySource {
+    if (currentPage == PodPageType.relaySettings) {
+      final ctx = _stack.last.contextData;
+      if (ctx is AudioSourceType) return ctx;
+    }
+    return AudioSourceType.netease;
+  }
+
+  Future<void> configureRelayBaseUrl(
+    AudioSourceType source,
+    String raw,
+  ) async {
+    final adapter = _relayAdapterFor(source);
+    try {
+      await adapter.authClient.configureBaseUrl(raw);
+      showCapabilityNotice(
+        '${source.label} 中继地址已设为 ${adapter.authClient.baseUrl}',
+      );
+    } catch (e) {
+      showCapabilityNotice(e.toString());
+    }
+    notifyListeners();
+  }
+
+  /// 发送网易云短信验证码
+  Future<bool> relaySendSmsCaptcha(String phone) async {
+    try {
+      await neteaseAdapter.authClient.sendSmsCaptcha(phone);
+      showCapabilityNotice('验证码已发送至 $phone，请查收短信');
+      notifyListeners();
+      return true;
+    } catch (e) {
+      showCapabilityNotice('发送验证码失败：$e');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// 网易云手机号 + 验证码登录，成功后自动同步个人曲库
+  Future<void> relayLoginBySms(String phone, String captcha) async {
+    try {
+      await neteaseAdapter.authClient.loginBySms(phone, captcha);
+      showCapabilityNotice('网易云登录成功：${neteaseAdapter.authClient.session.displayName}');
+      await syncRelayLibrary(AudioSourceType.netease);
+    } catch (e) {
+      showCapabilityNotice('网易云登录失败：$e');
+    }
+    notifyListeners();
+  }
+
+  /// 导入浏览器登录后的 Cookie 并校验登录态，成功后自动同步个人曲库
+  Future<void> relayLoginByCookie(
+    AudioSourceType source,
+    String cookie,
+  ) async {
+    final adapter = _relayAdapterFor(source);
+    try {
+      await adapter.authClient.loginByCookie(cookie);
+      showCapabilityNotice('${source.label} 登录成功：${adapter.authClient.session.displayName}');
+      await syncRelayLibrary(source);
+    } catch (e) {
+      showCapabilityNotice('${source.label} Cookie 登录失败：$e');
+    }
+    notifyListeners();
+  }
+
+  /// 同步指定中继音源的个人歌单、专辑与曲目（不影响其它音源）
+  Future<void> syncRelayLibrary(AudioSourceType source) async {
+    final adapter = _relayAdapterFor(source);
+    final ok = await adapter.syncLibrary();
+    if (ok) {
+      _playbackBySource.remove(source);
+      await reloadSourceCatalog(source, notify: false);
+      showCapabilityNotice(
+        '${source.label} 已同步 ${adapter.authClient.session.displayName}：'
+        '${_playlistsBySource[source]?.length ?? 0} 个歌单 / '
+        '${_albumsBySource[source]?.length ?? 0} 张专辑',
+      );
+    } else {
+      showCapabilityNotice(
+        '${source.label} 同步失败：${adapter.syncError ?? '未知错误'}',
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<void> checkRelayStatus(AudioSourceType source) async {
+    final adapter = _relayAdapterFor(source);
+    final ok = await adapter.authClient.checkStatus();
+    showCapabilityNotice(
+      ok
+          ? '${source.label} 登录态有效：${adapter.authClient.session.displayName}'
+          : '${source.label} 登录态已失效：${adapter.authClient.lastError ?? '请重新登录'}',
+    );
+    notifyListeners();
+  }
+
+  Future<void> clearRelaySession(AudioSourceType source) async {
+    final adapter = _relayAdapterFor(source);
+    await adapter.authClient.clearSession();
+    _playbackBySource.remove(source);
+    _favoritesBySource.remove(source);
+    await reloadSourceCatalog(source, notify: false);
+    showCapabilityNotice('已清除 ${source.label} 本地登录会话');
+    notifyListeners();
+  }
+
+  /// 播放前换取有时效的上游播放链接（凭据仅经 X-Relay-Cookie 头传输）
+  Future<TrackModel?> _resolveRelayTrackIfNeeded(TrackModel track) async {
+    if (track.sourceType != AudioSourceType.netease &&
+        track.sourceType != AudioSourceType.qqMusic) {
+      return track;
+    }
+    final adapter = _relayAdapterFor(track.sourceType);
+    final resolved = await adapter.resolvePlayableTrack(track);
+    if (resolved == null) {
+      showCapabilityNotice(
+        '${track.sourceType.label} 暂无法播放：'
+        '${adapter.lastPlaybackError ?? '无法获取播放地址'}',
+      );
+      return null;
+    }
+    return resolved;
   }
 
   /// 直接扫描指定本地文件夹路径并同步更新 SQLite 索引与本地曲库
@@ -1333,15 +1505,18 @@ class PodController extends ChangeNotifier {
     final targetTrack = targetState.currentTrack;
     final nextExternal = _activeExternalBackend;
     if (targetTrack != null && nextExternal == null) {
-      await playerEngine.loadTrack(
-        targetTrack,
-        initialPosition: targetState.position,
-        autoPlay: false,
-      );
-      if (activeCapabilities.supportsPlaybackSpeed) {
-        await playerEngine.setSpeed(targetState.speed);
+      final playable = await _resolveRelayTrackIfNeeded(targetTrack);
+      if (playable != null) {
+        await playerEngine.loadTrack(
+          playable,
+          initialPosition: targetState.position,
+          autoPlay: false,
+        );
+        if (activeCapabilities.supportsPlaybackSpeed) {
+          await playerEngine.setSpeed(targetState.speed);
+        }
+        unawaited(_hydrateLyricsIfNeeded(targetTrack));
       }
-      unawaited(_hydrateLyricsIfNeeded(targetTrack));
     }
     notifyListeners();
   }
@@ -1550,6 +1725,23 @@ class PodController extends ChangeNotifier {
                   : (appleMusicAdapter.isAuthorized ? '已授权' : 'MusicKit'),
               onSelect: () =>
                   _push(PodPageType.appleMusicSettings, 'Apple Music'),
+            ),
+          ],
+          if (_activeSource == AudioSourceType.netease ||
+              _activeSource == AudioSourceType.qqMusic) ...[
+            PodMenuItem(
+              title: '${_activeSource.label} 登录与同步',
+              trailing: _relayAdapterFor(_activeSource).isLoggedIn
+                  ? _relayAdapterFor(_activeSource)
+                      .authClient
+                      .session
+                      .displayName
+                  : '未登录',
+              onSelect: () => _push(
+                PodPageType.relaySettings,
+                '${_activeSource.label} 配置',
+                contextData: _activeSource,
+              ),
             ),
           ],
           if (_activeSource == AudioSourceType.internetArchive ||
@@ -1998,6 +2190,28 @@ class PodController extends ChangeNotifier {
                 _push(PodPageType.appleMusicSettings, 'Apple Music'),
           ),
           PodMenuItem(
+            title: '网易云音乐（自托管中继）',
+            trailing: neteaseAdapter.isLoggedIn
+                ? neteaseAdapter.authClient.session.displayName
+                : '未登录',
+            onSelect: () => _push(
+              PodPageType.relaySettings,
+              '网易云音乐配置',
+              contextData: AudioSourceType.netease,
+            ),
+          ),
+          PodMenuItem(
+            title: 'QQ 音乐（自托管中继）',
+            trailing: qqMusicAdapter.isLoggedIn
+                ? qqMusicAdapter.authClient.session.displayName
+                : '未登录',
+            onSelect: () => _push(
+              PodPageType.relaySettings,
+              'QQ 音乐配置',
+              contextData: AudioSourceType.qqMusic,
+            ),
+          ),
+          PodMenuItem(
             title: 'Spotify (PKCE / Remote)',
             trailing: spotifyAdapter.remoteStatus.isConnected
                 ? '已连接'
@@ -2038,6 +2252,114 @@ class PodController extends ChangeNotifier {
             trailing: _activeSource.label,
             onSelect: () => _push(PodPageType.switchSource, '切换音源'),
           ),
+        ];
+
+      case PodPageType.relaySettings:
+        final source = (frame.contextData as AudioSourceType?) ??
+            AudioSourceType.netease;
+        final adapter = _relayAdapterFor(source);
+        final isNetease = source == AudioSourceType.netease;
+        return [
+          PodMenuItem(
+            title: '切换配置音源',
+            trailing: isNetease ? '网易云 → QQ' : 'QQ → 网易云',
+            hasChevron: false,
+            onSelect: () {
+              final other = isNetease
+                  ? AudioSourceType.qqMusic
+                  : AudioSourceType.netease;
+              _stack.last = _MenuFrame(
+                pageType: PodPageType.relaySettings,
+                title: '${other.label} 配置',
+                contextData: other,
+              );
+              notifyListeners();
+            },
+          ),
+          PodMenuItem(
+            title: '自托管中继地址',
+            trailing: adapter.authClient.baseUrl,
+            onSelect: () => openWheelTextInput(
+              title: '${source.label} 中继地址',
+              hint: '默认 http://127.0.0.1:30087',
+              initialValue: adapter.authClient.baseUrl,
+              isUrlField: true,
+              preferNativeKeyboard: true,
+              onSubmitted: (val) => configureRelayBaseUrl(source, val),
+            ),
+          ),
+          if (isNetease)
+            PodMenuItem(
+              title: '手机号 + 短信验证码登录',
+              trailing: adapter.isLoggedIn ? '可重新登录' : '推荐',
+              hasChevron: false,
+              onSelect: () => openWheelTextInput(
+                title: '网易云手机号',
+                hint: '输入 11 位手机号，下一步接收验证码',
+                initialValue: '',
+                onSubmitted: (phone) async {
+                  if (phone.trim().isEmpty) return;
+                  final sent = await relaySendSmsCaptcha(phone);
+                  if (!sent) return;
+                  openWheelTextInput(
+                    title: '短信验证码',
+                    hint: '输入短信收到的验证码',
+                    initialValue: '',
+                    onSubmitted: (captcha) =>
+                        relayLoginBySms(phone, captcha),
+                  );
+                },
+              ),
+            ),
+          PodMenuItem(
+            title: '导入 Cookie 登录',
+            trailing: adapter.isLoggedIn ? '可重新导入' : '无需打开 App',
+            hasChevron: false,
+            onSelect: () => openWheelTextInput(
+              title: '${source.label} 登录 Cookie',
+              hint: '粘贴浏览器中登录后的完整 Cookie 字符串',
+              initialValue: '',
+              obscureText: true,
+              preferNativeKeyboard: true,
+              onSubmitted: (val) => relayLoginByCookie(source, val),
+            ),
+          ),
+          if (adapter.isLoggedIn) ...[
+            PodMenuItem(
+              title: '校验登录态',
+              trailing: adapter.authClient.session.displayName,
+              hasChevron: false,
+              onSelect: () => checkRelayStatus(source),
+            ),
+            PodMenuItem(
+              title: adapter.isSyncing
+                  ? '正在同步个人歌单...'
+                  : '同步个人歌单与曲库',
+              trailing: adapter.hasRemoteCatalog
+                  ? '${_playlistsBySource[source]?.length ?? 0} 个歌单'
+                  : '待同步',
+              hasChevron: false,
+              onSelect: () async {
+                await syncRelayLibrary(source);
+                if (adapter.hasRemoteCatalog) {
+                  await switchSource(source);
+                }
+              },
+            ),
+          ],
+          PodMenuItem(
+            title: '能力边界与合规说明',
+            trailing: '个人自用',
+            hasChevron: false,
+            onSelect: () =>
+                showCapabilityNotice(adapter.capabilityNotices.join('；')),
+          ),
+          if (adapter.isLoggedIn)
+            PodMenuItem(
+              title: '退出并清除本地会话',
+              hasChevron: false,
+              onSelect: () => clearRelaySession(source),
+            ),
         ];
 
       case PodPageType.openSourceSettings:
@@ -2646,13 +2968,16 @@ class PodController extends ChangeNotifier {
       await playerEngine.pause();
       await external.playQueue(tracks, startIndex: idx);
     } else {
-      await playerEngine.loadTrack(
-        selected,
-        initialPosition: Duration.zero,
-        autoPlay: true,
-      );
-      if (activeCapabilities.supportsPlaybackSpeed) {
-        await playerEngine.setSpeed(playbackState.speed);
+      final playable = await _resolveRelayTrackIfNeeded(selected);
+      if (playable != null) {
+        await playerEngine.loadTrack(
+          playable,
+          initialPosition: Duration.zero,
+          autoPlay: true,
+        );
+        if (activeCapabilities.supportsPlaybackSpeed) {
+          await playerEngine.setSpeed(playbackState.speed);
+        }
       }
     }
     unawaited(persistSourceSession(_activeSource));
@@ -3255,11 +3580,14 @@ class PodController extends ChangeNotifier {
         await external.pause();
       }
     } else {
-      await playerEngine.loadTrack(
-        track,
-        initialPosition: Duration.zero,
-        autoPlay: autoPlay,
-      );
+      final playable = await _resolveRelayTrackIfNeeded(track);
+      if (playable != null) {
+        await playerEngine.loadTrack(
+          playable,
+          initialPosition: Duration.zero,
+          autoPlay: autoPlay,
+        );
+      }
     }
     unawaited(persistSourceSession(_activeSource));
     unawaited(_hydrateLyricsIfNeeded(track));
@@ -3383,11 +3711,14 @@ class PodController extends ChangeNotifier {
     final cur = playbackState;
     final musicTrack = cur.currentTrack;
     if (musicTrack != null) {
-      await playerEngine.loadTrack(
-        musicTrack,
-        initialPosition: cur.position,
-        autoPlay: false,
-      );
+      final playable = await _resolveRelayTrackIfNeeded(musicTrack);
+      if (playable != null) {
+        await playerEngine.loadTrack(
+          playable,
+          initialPosition: cur.position,
+          autoPlay: false,
+        );
+      }
       if (activeCapabilities.supportsPlaybackSpeed) {
         await playerEngine.setSpeed(cur.speed);
       }
@@ -3450,6 +3781,8 @@ class PodController extends ChangeNotifier {
     for (final adapter in _adapters.values) {
       adapter.externalPlayback?.dispose();
     }
+    neteaseAdapter.dispose();
+    qqMusicAdapter.dispose();
     _sleepTimer?.cancel();
     _recordTimer?.cancel();
     voiceRecorder.dispose();

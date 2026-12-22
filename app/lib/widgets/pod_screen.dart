@@ -1460,6 +1460,20 @@ class _RightPreviewPane extends StatelessWidget {
     } else if (page == PodPageType.spotifySettings) {
       glowColor = skin.accent;
       inner = _SpotifyPreviewPane(skin: skin, controller: controller);
+    } else if (page == PodPageType.relaySettings) {
+      glowColor = skin.accent;
+      final source = controller.previewedRelaySource;
+      final adapter = source == AudioSourceType.qqMusic
+          ? controller.qqMusicAdapter
+          : controller.neteaseAdapter;
+      inner = _ContextPreviewGlyph(
+        skin: skin,
+        kind: PodGlyphKind.cloud,
+        title: source.label,
+        subtitle: adapter.isLoggedIn
+            ? '${adapter.authClient.session.displayName} · ${adapter.authClient.baseUrl}'
+            : '未登录 · ${adapter.authClient.baseUrl}',
+      );
     } else if (page == PodPageType.openSourceSettings) {
       glowColor = skin.accent;
       inner = _OpenSourcePreviewPane(skin: skin, controller: controller);
