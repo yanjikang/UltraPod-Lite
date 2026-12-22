@@ -36,6 +36,7 @@
 - **移动端底层**：`just_audio` + `audio_service` + `record` + Platform Channel（MusicKit / Spotify App Remote）
 - **Linux 开发板底层**：Rust 音频与硬件守护进程（`symphonia`、`librespot`、`shairport-sync`、ALSA/PipeWire、`evdev/uinput` + I2C 驱动）
 - **硬件方案（开发板）**：RK3566（泰山派 / Radxa Zero 3W）+ 2.8~3.5 寸 IPS 屏 + WM8960/ES8388 音频板 + Tangara Click Wheel 子板
+- **iOS 桌面安装器（`installer/`，可选配套）**：Tauri 2 + Rust Workspace（`core` + `cli` + 极简 React 桌面壳），支持 Windows/macOS 个人免费 Apple ID 自签安装与托盘 7 天自动续签（详见 `DESIGN.md` 第 2.3 节）
 
 ---
 
