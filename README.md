@@ -24,6 +24,7 @@
   - **Spotify**（移动端 App Remote / Web Playback；开发板 `librespot` + Web API）
   - **Apple Music**（iOS/Android MusicKit；开发板 AirPlay 2 接收）
   - **开放曲库**（SoundCloud / Jamendo / Internet Archive）
+  - **网易云音乐 / QQ 音乐**（个人自用自托管中继：设备内手机号验证码或 Cookie 导入登录，无需打开官方 App；详见 `DESIGN.md` 第 2.2 节合规边界）
 - **自定义皮肤引擎**：预装 UltraPod 风格「曜石黑」「经典白」两套皮肤，支持通过 `.upskin` / `skin.json` 自定义机身纹理、配色、字体与转盘样式。
 - **语音备忘录（Voice Memos）**：快速录音、列表回放与本地管理（开发板支持 I2S 硬件麦克风）。
 

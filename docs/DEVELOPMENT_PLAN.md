@@ -87,8 +87,14 @@
 - [x] **iOS / Android 端**：通过 Platform Channel 接入 `SpotifyAppRemote` SDK（控制本机 Spotify App 播放、队列与状态同步）
 - [x] 完善登录态刷新、未安装官方客户端/非 Premium 账号时的友好错误提示
 
+### 3.3 自托管中继音源（网易云 / QQ 音乐，个人自用）
+- [x] 新增 `relay/` 独立 Node 服务（零第三方依赖）：网易云手机号验证码登录与 Cookie 导入、QQ 音乐 Cookie 导入、登录态校验、用户歌单/歌单详情/歌曲播放地址/歌词代理；凭据仅存本地与自托管中继
+- [x] 在 `AudioSourceType` 新增 `netease` / `qqMusic`，实现 `AudioSourceAdapter` 与按音源独立的曲库/歌单/收藏/队列/断点隔离
+- [x] 在设置页提供中继地址配置与设备内登录入口（验证码 / Cookie），无需打开官方 App；补充鉴权与适配器单元测试
+
 ### Phase 3 验收标准
 - iOS 真机可正常授权并控制 Apple Music 与 Spotify 播放；Android 真机可控制 Spotify 及授权播放 Apple Music。
+- 自托管中继启动后，设备内可完成网易云（验证码/Cookie）与 QQ 音乐（Cookie）登录，拉取个人歌单并播放（受平台风控与会员权益限制）。
 
 ---
 
@@ -122,7 +128,8 @@
 ## 风险与应对策略
 
 1. **商业平台接口限制与过审风险**
-   - *应对*：严格使用 Apple MusicKit 与 Spotify 官方 SDK；不内置任何逆向/盗链接口；各音源通过 `AudioSourceAdapter` 完全解耦，必要时可通过编译开关裁剪音源。
+   - *应对*：官方合作音源严格使用 Apple MusicKit 与 Spotify 官方 SDK；不内置任何逆向/盗链接口；各音源通过 `AudioSourceAdapter` 完全解耦，必要时可通过编译开关裁剪音源。
+   - *B1 例外（负责人 2026-12-22 13:41 裁决）*：网易云 / QQ 音乐仅限个人自用的自托管 `relay/` 中继（非官方 Web 接口 + Cookie 凭据代理 + 音源 URL 解析），凭据不落第三方、不作为公共服务分发；已知存在服务条款与账号风控风险，不绕过会员/DRM 限制，取得官方 OpenAPI 资质后应迁回方案 A。
 2. **Linux 开发板音频焦点与多后端冲突**
    - *应对*：由 `audio-engine` 统一管理音频输出设备占用（切换音源或收到 AirPlay/Spotify Connect 接入时自动暂停当前本地/Subsonic 播放，释放 ALSA/PipeWire 通道）。
 3. **电容圆环误触与手感调优**

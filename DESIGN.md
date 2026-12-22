@@ -16,6 +16,7 @@
     3. **Spotify**（移动端 App Remote / Web Playback；Linux 端通过 `librespot` 实现 Spotify Connect + Web API 浏览）
     4. **Apple Music**（iOS 原生 MusicKit；Android MusicKit SDK；Linux 端通过 AirPlay 2 接收投屏）
     5. **开放曲库**（SoundCloud / Jamendo / Internet Archive）
+    6. **网易云音乐 / QQ 音乐**（自托管社区 API 中继，个人自用；设备内手机号验证码或 Cookie 导入登录，不跳转/不打开官方 App；凭据仅存本地与自托管中继）
   - **Album Flow / Cover Flow**：3D 透视专辑封面翻动浏览
   - **完整播放控制**：播放队列编辑、收藏、进度条快进快退、LRC 歌词同步、4 种播放模式（顺序 / 单曲循环 / 列表循环 / 随机）、睡眠定时、倍速播放（0.1x–2.0x）
 - **保留扩展工具**
@@ -36,14 +37,14 @@
 │   ├── 专辑 (Albums)
 │   ├── 歌曲 (Songs)
 │   ├── 文件夹 (Folders)          [仅本地/部分支持]
-│   └── 切换音源 (Switch Source)  ──> 本地 / Subsonic / Spotify / Apple Music / SoundCloud / Jamendo / Archive
+│   └── 切换音源 (Switch Source)  ──> 本地 / Subsonic / Spotify / Apple Music / SoundCloud / Jamendo / Archive / 网易云 / QQ 音乐
 ├── Album Flow                  ──> 横向 3D 专辑封面流（支持搜索过滤）
 ├── 语音备忘录 (Voice Memos)
 │   ├── 开始新录音
 │   └── 录音列表 (按时间倒序回放/删除)
 ├── 正在播放 (Now Playing)      ──> 封面 / 进度 / 歌词 / 队列 / 倍速
 └── 设置 (Settings)
-    ├── 音源账号与服务器配置 (Navidrome / Spotify / Apple Music / ...)
+    ├── 音源账号与服务器配置 (Navidrome / Spotify / Apple Music / 网易云 / QQ 音乐 / ...)
     ├── 皮肤与外观 (默认黑 / 默认白 / 导入自定义皮肤)
     ├── 播放设置 (睡眠定时 / 淡入淡出 / 音频输出设备)
     ├── 触觉与转盘灵敏度 (Haptics 开关 / 滚动阻尼)
@@ -90,6 +91,18 @@
 - `getCapabilities()`：声明该音源是否支持搜索、歌词、离线缓存、倍速、文件夹浏览、独立控制（例如开发板上的 Apple Music 仅作为 AirPlay 接收端，只展示“正在接收投屏”状态页面）。
 - `fetchPlaylists() / fetchArtists() / fetchAlbums() / fetchTracks()`：分页拉取标准 `TrackModel` / `AlbumModel`。
 - `playTrack(track, queue)` / `pause()` / `seek()` / `setSpeed()`：调度底层播放器执行播放。
+
+### 2.2 自托管中继音源（网易云音乐 / QQ 音乐）
+
+> **决策留痕**：负责人于 `2026-12-22 13:41` 裁决采用方案 B1（自托管社区 API 中继 + 设备内登录），明确「不需要打开官方 App」，并授权 Cookie 凭据代理、非官方 Web 接口与音源解析的适用范围及风险承担。
+
+- **部署形态**：`relay/` 为独立于 `app/` 的 Node.js 自托管服务（零第三方依赖，仅使用 Node 内置 `http`/`crypto`），仅运行在用户本机或用户自有局域网，不托管至第三方云；Flutter 端通过 `http://<relay-host>:<port>` 访问。
+- **登录方式（均无需打开官方 App）**：
+  - 网易云音乐：手机号 + 短信验证码登录（`weapi/sms/captcha/sent`、`weapi/login/cellphone`），或 Cookie 导入；二维码登录可作为可选辅助（扫码确认那一下仍需手机官方 App）。
+  - QQ 音乐：Cookie 导入登录（浏览器登录一次后导入 Cookie，设备内不跳转官方 App）；手机号验证码登录受上游风控限制，暂不提供。
+- **状态隔离**：`AudioSourceType` 新增 `netease`、`qqMusic`，沿用 `AudioSourceAdapter` 契约与按音源独立的曲库/歌单/收藏/队列/断点隔离。
+- **能力边界与限制**：仅支持个人自用的账号曲库只读与播放；不绕过会员/DRM 限制，付费音源可能仅返回试听片段或不可播放；非官方接口无 SLA，平台风控可能导致登录或取流失效，需随上游协议变化维护。
+- **合规边界**：凭据仅存于设备本地与自托管中继（不上传第三方），不作为公共服务分发；如后续取得官方 OpenAPI 合作资质，应切换至方案 A 并裁剪本中继实现。
 
 ---
 
@@ -169,10 +182,11 @@ d:\音乐软件\
 ├── app/                       # Flutter 三端统一前端应用 (iOS / Android / eLinux)
 │   ├── lib/
 │   │   ├── core/              # 导航状态机、音频抽象层、皮肤引擎
-│   │   ├── sources/           # 本地 / Subsonic / Spotify / AppleMusic / 开放曲库适配器
+│   │   ├── sources/           # 本地 / Subsonic / Spotify / AppleMusic / 开放曲库 / 中继音源适配器
 │   │   ├── features/          # 主菜单 / Album Flow / 正在播放 / 语音备忘录 / 设置
 │   │   └── widgets/           # ClickWheel 组件 / CoverFlow 组件
 │   └── assets/skins/          # 预装 黑/白 两套 UltraPod 风格皮肤
+├── relay/                     # 自托管网易云 / QQ 音乐 API 中继 (Node.js, 零第三方依赖)
 ├── hardware-daemon/           # Linux 开发板专用后台服务 (Rust)
 │   ├── audio-engine/          # symphonia + librespot + shairport-sync 封装 + IPC
 │   └── wheel-driver/          # 电容触摸圆环 I2C 读取 -> evdev 映射 + DRV2605L 震动
