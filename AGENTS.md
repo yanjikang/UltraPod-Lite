@@ -22,11 +22,8 @@
 ### 2.2 多音源隔离原则
 - 曲库、歌单、收藏、队列与断点进度**按音源独立维护**（本地 / OpenSubsonic / Spotify / Apple Music / SoundCloud / Jamendo / Internet Archive），严禁将不同音源数据混洗入同一默认队列。
 - 所有音源必须实现统一的 `AudioSourceAdapter` 契约，并通过 `getCapabilities()` 声明各自能力边界（例如开发板 Apple Music 仅作为 AirPlay 2 接收端）。
-- **合规红线**：严禁引入任何非官方逆向爬虫或 DRM 破解库（如网易云/QQ音乐非官方接口）。
+- **音源合规评估**：接入第三方平台音源时，优先选用官方开放接口或标准协议（OpenSubsonic / DLNA / AirPlay 2 等），并事先评估授权资质、服务条款与版权风险；涉及非官方接口的方案须由负责人确认适用范围与风险承担。
 
 ### 2.3 皮肤引擎规范
 - 预装「曜石黑（Obsidian Black）」「经典白（Classic White）」两套基础皮肤，所有颜色、圆角、字体与纹理必须从 `SkinModel` Token 读取，**禁止在业务页面中写死颜色值**。
 
-### 2.4 代码质量与安全
-- 保持函数单一职责与浅层嵌套；音频状态同步、网络请求与本地文件扫描须做好异常捕获与空安全处理。
-- 严禁将任何 API Key、Client Secret、Subsonic 密码或用户 Token 提交至 Git 仓库。
