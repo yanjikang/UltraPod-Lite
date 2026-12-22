@@ -6,7 +6,7 @@ use crate::apple::portal::{
 use crate::config::{InstallerConfig, InstallerPaths};
 use crate::device::{discover_devices, enable_wifi_sync, install_signed_ipa, lookup_installed_app};
 use crate::error::{InstallerError, Result};
-use crate::ipa_source::inspect_ipa;
+use crate::ipa_source::{cache_ultrapod_ipa, inspect_ultrapod_ipa, resolve_ready_ultrapod_ipa};
 use crate::keeper::{
     default_profile_expiry, evaluate_renewal, PhoneRecord, PhonesStore, RenewalDecision,
     RenewalGuardContext,
@@ -183,7 +183,8 @@ impl SetupOrchestrator {
     ) -> Result<PhoneRecord> {
         let _guard = self.acquire_lock()?;
         let cfg = InstallerConfig::load(&self.paths)?;
-        let ipa_meta = inspect_ipa(&opts.ipa_path)?;
+        let ipa_meta = inspect_ultrapod_ipa(&opts.ipa_path)?;
+        let _ = cache_ultrapod_ipa(&self.paths, &opts.ipa_path);
 
         progress(ProgressEvent::new(
             ProgressStage::Authenticating,
@@ -349,7 +350,9 @@ impl SetupOrchestrator {
 
         let ipa_path = ipa_fallback
             .map(Path::to_path_buf)
-            .or_else(|| cfg.last_local_ipa.clone());
+            .or_else(|| {
+                resolve_ready_ultrapod_ipa(&self.paths, &cfg, &[]).map(|r| r.metadata.path)
+            });
 
         let mut results = Vec::new();
         for mut record in state.devices {

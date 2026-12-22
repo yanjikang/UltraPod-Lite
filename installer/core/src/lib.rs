@@ -11,10 +11,13 @@ pub mod util;
 pub mod vault;
 
 pub const APP_NAME: &str = "UltraPod Installer";
+pub const TARGET_APP_NAME: &str = "UltraPod-Lite";
+pub const ULTRAPOD_BUNDLE_ID: &str = "com.ultrapod.ultrapodLite";
 pub const SERVICE_NAME: &str = "com.ultrapod.installer";
 pub const DEFAULT_ANISETTE_URL: &str = "https://ani.sidestore.io";
 pub const UNSIGNED_IPA_ASSET_NAME: &str = "UltraPod-Lite-unsigned.ipa";
 pub const UNSIGNED_IPA_SHA256_ASSET_NAME: &str = "UltraPod-Lite-unsigned.ipa.sha256";
+pub const CACHED_LATEST_IPA_NAME: &str = "UltraPod-Lite-latest.ipa";
 
 pub const FREE_APPLE_ID_LIMITS_NOTICE: &str =
-    "免费个人 Apple ID 自签限制：描述文件 7 天到期（本工具支持托盘自动续签）、单设备最多 3 个活跃自签 App、每 7 天最多注册 10 个 App ID；Apple Music (MusicKit) 需付费开发者账号，免费自签下不可用，其余音源与语音备忘录正常可用。";
+    "使用免费个人 Apple ID 安装 UltraPod-Lite 时：描述文件 7 天到期（本安装器常驻托盘会自动 Wi-Fi 续签）；本地音乐、OpenSubsonic、Spotify、开放曲库、网易云/QQ 中继与语音备忘录均可正常使用，仅 Apple Music (MusicKit) 需要付费开发者账号。";

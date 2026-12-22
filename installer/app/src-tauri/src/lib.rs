@@ -9,7 +9,8 @@ use tauri_plugin_dialog::DialogExt;
 use ultrapod_installer_core::config::{InstallerConfig, InstallerPaths};
 use ultrapod_installer_core::device::{discover_devices as core_discover_devices, ConnectedDevice};
 use ultrapod_installer_core::ipa_source::{
-    download_release_ipa, fetch_latest_github_release, inspect_ipa, IpaMetadata, ReleaseInfo,
+    cache_ultrapod_ipa, download_release_ipa, fetch_latest_github_release, inspect_ultrapod_ipa,
+    resolve_ready_ultrapod_ipa, IpaMetadata, ReleaseInfo, ResolvedIpa,
 };
 use ultrapod_installer_core::keeper::{PhoneRecord, PhonesStore};
 use ultrapod_installer_core::progress::{ProgressEvent, ProgressSink};
@@ -28,8 +29,27 @@ struct StatusSnapshot {
     config: InstallerConfig,
     account: AccountMeta,
     tracked_devices: Vec<PhoneRecord>,
+    ready_ipa: Option<ResolvedIpa>,
     free_limits_notice: &'static str,
     busy: bool,
+}
+
+fn bundled_ipa_search_dirs(app: &AppHandle) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(res_dir) = app.path().resource_dir() {
+        dirs.push(res_dir.clone());
+        dirs.push(res_dir.join("ipa"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            dirs.push(exe_dir.to_path_buf());
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        dirs.push(cwd.clone());
+        dirs.push(cwd.join("app").join("build").join("ios").join("ipa"));
+    }
+    dirs
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -45,7 +65,7 @@ fn emit_progress_sink(app: AppHandle) -> ProgressSink {
 }
 
 #[tauri::command]
-async fn get_status(state: State<'_, AppState>) -> Result<StatusSnapshot, String> {
+async fn get_status(app: AppHandle, state: State<'_, AppState>) -> Result<StatusSnapshot, String> {
     let paths = state.orchestrator.paths().clone();
     let config = InstallerConfig::load(&paths).map_err(|e| e.to_string())?;
     let account = AccountStore::new(paths.clone(), KeyringVault)
@@ -55,11 +75,14 @@ async fn get_status(state: State<'_, AppState>) -> Result<StatusSnapshot, String
         .load()
         .map_err(|e| e.to_string())?
         .devices;
+    let search_dirs = bundled_ipa_search_dirs(&app);
+    let ready_ipa = resolve_ready_ultrapod_ipa(&paths, &config, &search_dirs);
     Ok(StatusSnapshot {
         home_dir: paths.home.display().to_string(),
         config,
         account,
         tracked_devices,
+        ready_ipa,
         free_limits_notice: FREE_APPLE_ID_LIMITS_NOTICE,
         busy: state.orchestrator.is_busy(),
     })
@@ -81,8 +104,9 @@ async fn inspect_local_ipa(
     path: String,
 ) -> Result<IpaMetadata, String> {
     let pb = PathBuf::from(path);
-    let meta = inspect_ipa(&pb).map_err(|e| e.to_string())?;
+    let meta = inspect_ultrapod_ipa(&pb).map_err(|e| e.to_string())?;
     let paths = state.orchestrator.paths();
+    let _ = cache_ultrapod_ipa(paths, &pb);
     if let Ok(mut cfg) = InstallerConfig::load(paths) {
         cfg.last_local_ipa = Some(pb);
         let _ = cfg.save(paths);
@@ -98,7 +122,7 @@ async fn pick_local_ipa(
     let picked = app
         .dialog()
         .file()
-        .add_filter("iOS App Package", &["ipa"])
+        .add_filter("UltraPod-Lite iOS Package", &["ipa"])
         .blocking_pick_file();
 
     let Some(file_path) = picked else {
@@ -107,8 +131,9 @@ async fn pick_local_ipa(
     let pb = file_path
         .into_path()
         .map_err(|e| format!("Invalid selected path: {e}"))?;
-    let meta = inspect_ipa(&pb).map_err(|e| e.to_string())?;
+    let meta = inspect_ultrapod_ipa(&pb).map_err(|e| e.to_string())?;
     let paths = state.orchestrator.paths();
+    let _ = cache_ultrapod_ipa(paths, &pb);
     if let Ok(mut cfg) = InstallerConfig::load(paths) {
         cfg.last_local_ipa = Some(pb);
         let _ = cfg.save(paths);
@@ -220,17 +245,39 @@ async fn install_ultrapod(
     app: AppHandle,
     state: State<'_, AppState>,
     udid: String,
-    ipa_path: String,
+    ipa_path: Option<String>,
     approve_certificate_replacement: bool,
     enable_wifi_renewal: bool,
 ) -> Result<PhoneRecord, String> {
-    let sink = emit_progress_sink(app);
+    let sink = emit_progress_sink(app.clone());
+    let paths = state.orchestrator.paths();
+    let cfg = InstallerConfig::load(paths).map_err(|e| e.to_string())?;
+
+    let resolved_path = if let Some(explicit) = ipa_path.filter(|s| !s.trim().is_empty()) {
+        PathBuf::from(explicit)
+    } else if let Some(found) = resolve_ready_ultrapod_ipa(paths, &cfg, &bundled_ipa_search_dirs(&app)) {
+        found.metadata.path
+    } else if let Some(repo) = cfg.github_repo.clone() {
+        let rel = fetch_latest_github_release(&state.http, &repo)
+            .await
+            .map_err(|e| e.to_string())?;
+        let meta = download_release_ipa(&state.http, &rel, &paths.cache_dir(), &sink)
+            .await
+            .map_err(|e| e.to_string())?;
+        meta.path
+    } else {
+        return Err(
+            "未找到 UltraPod-Lite 安装包：请将 UltraPod-Lite-unsigned.ipa 放在安装器同目录、在高级选项手动选择，或配置 GitHub Releases 仓库。"
+                .to_string(),
+        );
+    };
+
     state
         .orchestrator
         .install_to_device(
             &InstallOptions {
                 udid,
-                ipa_path: PathBuf::from(ipa_path),
+                ipa_path: resolved_path,
                 approve_certificate_replacement,
                 enable_wifi_renewal,
             },

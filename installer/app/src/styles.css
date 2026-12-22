@@ -347,3 +347,63 @@ select:focus {
   color: var(--muted);
   font-size: 12px;
 }
+
+.step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.step-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.step-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--surface-hover);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.step-num.done {
+  background: rgba(48, 209, 88, 0.18);
+  color: var(--ok);
+}
+
+details.advanced {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+}
+
+details.advanced summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+details.advanced[open] summary {
+  margin-bottom: 12px;
+  color: var(--text);
+}

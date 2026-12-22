@@ -1,13 +1,106 @@
-use crate::config::validate_github_repo;
+use crate::config::{validate_github_repo, InstallerConfig, InstallerPaths};
 use crate::error::{InstallerError, Result};
 use crate::progress::{ProgressEvent, ProgressSink, ProgressStage};
 use crate::util::{parse_sha256_manifest, sha256_file};
-use crate::{UNSIGNED_IPA_ASSET_NAME, UNSIGNED_IPA_SHA256_ASSET_NAME};
+use crate::{
+    CACHED_LATEST_IPA_NAME, ULTRAPOD_BUNDLE_ID, UNSIGNED_IPA_ASSET_NAME,
+    UNSIGNED_IPA_SHA256_ASSET_NAME,
+};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use zip::ZipArchive;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IpaOrigin {
+    Bundled,
+    Cached,
+    Local,
+    GithubRelease,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedIpa {
+    pub origin: IpaOrigin,
+    pub metadata: IpaMetadata,
+}
+
+/// Checks whether a bundle identifier belongs to UltraPod-Lite (`com.ultrapod.ultrapodLite` or team-scoped suffix).
+pub fn is_ultrapod_bundle_id(bundle_id: &str) -> bool {
+    bundle_id == ULTRAPOD_BUNDLE_ID
+        || bundle_id.starts_with(&format!("{ULTRAPOD_BUNDLE_ID}."))
+}
+
+/// Validates that `path` is a genuine UltraPod-Lite `.ipa` package.
+pub fn inspect_ultrapod_ipa(path: &Path) -> Result<IpaMetadata> {
+    let meta = inspect_ipa(path)?;
+    if !is_ultrapod_bundle_id(&meta.bundle_id) {
+        return Err(InstallerError::InvalidIpa(format!(
+            "该安装包不是 UltraPod-Lite（Bundle ID 为 {}，预期 {}）",
+            meta.bundle_id, ULTRAPOD_BUNDLE_ID
+        )));
+    }
+    Ok(meta)
+}
+
+/// Copies a verified UltraPod-Lite `.ipa` into `cache/UltraPod-Lite-latest.ipa` so unattended 7-day
+/// background renewals always have a valid package even if the original file is moved or deleted.
+pub fn cache_ultrapod_ipa(paths: &InstallerPaths, source_ipa: &Path) -> Result<PathBuf> {
+    paths.ensure_dirs()?;
+    let dest = paths.cache_dir().join(CACHED_LATEST_IPA_NAME);
+    if source_ipa != dest {
+        fs::copy(source_ipa, &dest)?;
+    }
+    Ok(dest)
+}
+
+/// Automatically locates a ready-to-install UltraPod-Lite `.ipa` without requiring the user
+/// to manually browse for files:
+/// 1. Bundled alongside the installer binary / resources (`UltraPod-Lite-unsigned.ipa`)
+/// 2. Previously cached `cache/UltraPod-Lite-latest.ipa`
+/// 3. Last manually selected local IPA path
+pub fn resolve_ready_ultrapod_ipa(
+    paths: &InstallerPaths,
+    cfg: &InstallerConfig,
+    bundled_search_dirs: &[PathBuf],
+) -> Option<ResolvedIpa> {
+    for dir in bundled_search_dirs {
+        let candidate = dir.join(UNSIGNED_IPA_ASSET_NAME);
+        if candidate.is_file() {
+            if let Ok(metadata) = inspect_ultrapod_ipa(&candidate) {
+                return Some(ResolvedIpa {
+                    origin: IpaOrigin::Bundled,
+                    metadata,
+                });
+            }
+        }
+    }
+
+    let cached = paths.cache_dir().join(CACHED_LATEST_IPA_NAME);
+    if cached.is_file() {
+        if let Ok(metadata) = inspect_ultrapod_ipa(&cached) {
+            return Some(ResolvedIpa {
+                origin: IpaOrigin::Cached,
+                metadata,
+            });
+        }
+    }
+
+    if let Some(ref last) = cfg.last_local_ipa {
+        if last.is_file() {
+            if let Ok(metadata) = inspect_ultrapod_ipa(last) {
+                return Some(ResolvedIpa {
+                    origin: IpaOrigin::Local,
+                    metadata,
+                });
+            }
+        }
+    }
+
+    None
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IpaMetadata {
@@ -251,10 +344,15 @@ pub async fn download_release_ipa(
         3,
         3,
         100,
-        "IPA verified and ready",
+        "UltraPod-Lite 安装包校验通过",
     ));
 
-    inspect_ipa(&target_ipa)
+    let meta = inspect_ultrapod_ipa(&target_ipa)?;
+    let latest_copy = cache_dir.join(CACHED_LATEST_IPA_NAME);
+    if target_ipa != latest_copy {
+        let _ = fs::copy(&target_ipa, &latest_copy);
+    }
+    Ok(meta)
 }
 
 #[cfg(test)]
@@ -264,7 +362,7 @@ mod tests {
     use zip::write::SimpleFileOptions;
     use zip::ZipWriter;
 
-    fn create_synthetic_ipa(path: &Path, include_musickit: bool) {
+    fn create_synthetic_ipa_with_bundle(path: &Path, bundle_id: &str, include_musickit: bool) {
         let f = File::create(path).unwrap();
         let mut zip = ZipWriter::new(f);
         let opts = SimpleFileOptions::default();
@@ -273,7 +371,7 @@ mod tests {
         let mut dict = plist::Dictionary::new();
         dict.insert(
             "CFBundleIdentifier".into(),
-            plist::Value::String("com.ultrapod.ultrapodLite".into()),
+            plist::Value::String(bundle_id.into()),
         );
         dict.insert(
             "CFBundleDisplayName".into(),
@@ -310,10 +408,10 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
 
         let ipa_path = dir.join("UltraPod-Lite-unsigned.ipa");
-        create_synthetic_ipa(&ipa_path, true);
+        create_synthetic_ipa_with_bundle(&ipa_path, ULTRAPOD_BUNDLE_ID, true);
 
-        let meta = inspect_ipa(&ipa_path).unwrap();
-        assert_eq!(meta.bundle_id, "com.ultrapod.ultrapodLite");
+        let meta = inspect_ultrapod_ipa(&ipa_path).unwrap();
+        assert_eq!(meta.bundle_id, ULTRAPOD_BUNDLE_ID);
         assert_eq!(meta.display_name, "Ultrapod Lite");
         assert_eq!(meta.short_version, "1.0.0");
         assert_eq!(meta.build_version, "42");
@@ -326,6 +424,35 @@ mod tests {
 
         let bad_err = verify_ipa_checksum(&ipa_path, &"0".repeat(64)).unwrap_err();
         assert!(matches!(bad_err, InstallerError::ChecksumMismatch { .. }));
+
+        let other_ipa = dir.join("OtherApp.ipa");
+        create_synthetic_ipa_with_bundle(&other_ipa, "com.example.unrelated", false);
+        assert!(inspect_ultrapod_ipa(&other_ipa).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolves_bundled_and_cached_ultrapod_ipa_automatically() {
+        let dir = env::temp_dir().join(format!("ultrapod_resolve_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let paths = InstallerPaths::from_dir(dir.join("home"));
+        let bundled_dir = dir.join("bundled");
+        fs::create_dir_all(&bundled_dir).unwrap();
+        let cfg = InstallerConfig::default();
+
+        assert!(resolve_ready_ultrapod_ipa(&paths, &cfg, &[bundled_dir.clone()]).is_none());
+
+        let bundled_ipa = bundled_dir.join(UNSIGNED_IPA_ASSET_NAME);
+        create_synthetic_ipa_with_bundle(&bundled_ipa, ULTRAPOD_BUNDLE_ID, true);
+
+        let found = resolve_ready_ultrapod_ipa(&paths, &cfg, &[bundled_dir.clone()]).unwrap();
+        assert_eq!(found.origin, IpaOrigin::Bundled);
+        assert_eq!(found.metadata.bundle_id, ULTRAPOD_BUNDLE_ID);
+
+        cache_ultrapod_ipa(&paths, &bundled_ipa).unwrap();
+        let cached = resolve_ready_ultrapod_ipa(&paths, &cfg, &[]).unwrap();
+        assert_eq!(cached.origin, IpaOrigin::Cached);
 
         let _ = fs::remove_dir_all(&dir);
     }

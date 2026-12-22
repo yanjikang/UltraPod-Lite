@@ -3,9 +3,10 @@ import {
   api,
   type ConnectedDevice,
   type InstallerConfig,
-  type IpaMetadata,
+  type IpaOrigin,
   type KeeperDeviceResult,
   type ProgressEvent,
+  type ResolvedIpa,
   type StatusSnapshot,
 } from "./api";
 
@@ -16,18 +17,32 @@ function daysLeft(isoDate: string): number {
   return Math.floor(diffMs / 86_400_000);
 }
 
+function originLabel(origin: IpaOrigin): string {
+  switch (origin) {
+    case "bundled":
+      return "内置离线包";
+    case "cached":
+      return "已缓存版本";
+    case "local":
+      return "本地导入";
+    case "github_release":
+      return "GitHub Release";
+  }
+}
+
 export function App() {
   const [tab, setTab] = useState<Tab>("install");
   const [status, setStatus] = useState<StatusSnapshot | null>(null);
   const [devices, setDevices] = useState<ConnectedDevice[]>([]);
   const [selectedUdid, setSelectedUdid] = useState<string>("");
-  const [ipa, setIpa] = useState<IpaMetadata | null>(null);
+  const [readyIpa, setReadyIpa] = useState<ResolvedIpa | null>(null);
   const [approveCertReplace, setApproveCertReplace] = useState(false);
   const [enableWifi, setEnableWifi] = useState(true);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [installedJustNow, setInstalledJustNow] = useState(false);
   const [keeperResults, setKeeperResults] = useState<KeeperDeviceResult[]>([]);
 
   // Account form state
@@ -45,17 +60,10 @@ export function App() {
     try {
       const s = await api.getStatus();
       setStatus(s);
+      setReadyIpa(s.ready_ipa);
       setAnisetteUrl(s.config.anisette_url);
       setGithubRepo(s.config.github_repo ?? "");
       setAutoRenew(s.config.auto_renew_enabled);
-      if (!ipa && s.config.last_local_ipa) {
-        try {
-          const meta = await api.inspectLocalIpa(s.config.last_local_ipa);
-          setIpa(meta);
-        } catch {
-          // Ignore stale cached local path
-        }
-      }
     } catch (e) {
       setError(String(e));
     }
@@ -106,8 +114,8 @@ export function App() {
     try {
       const meta = await api.pickLocalIpa();
       if (meta) {
-        setIpa(meta);
-        setInfo(`已加载本地 IPA：${meta.display_name} v${meta.short_version}`);
+        setReadyIpa({ origin: "local", metadata: meta });
+        setInfo(`已校验并缓存 UltraPod-Lite v${meta.short_version}（${meta.build_version}）`);
         await refreshStatus();
       }
     } catch (e) {
@@ -121,8 +129,8 @@ export function App() {
     setWorking(true);
     try {
       const meta = await api.downloadLatestRelease(githubRepo || undefined);
-      setIpa(meta);
-      setInfo(`已从 GitHub Releases 下载并校验 SHA-256：${meta.display_name} v${meta.short_version}`);
+      setReadyIpa({ origin: "github_release", metadata: meta });
+      setInfo(`已下载并校验最新 UltraPod-Lite v${meta.short_version}`);
       await refreshStatus();
     } catch (e) {
       setError(String(e));
@@ -132,13 +140,20 @@ export function App() {
   };
 
   const handleInstall = async () => {
-    if (!selectedUdid || !ipa) return;
+    if (!selectedUdid) return;
     setError(null);
     setInfo(null);
+    setInstalledJustNow(false);
     setWorking(true);
     try {
-      const rec = await api.installUltrapod(selectedUdid, ipa.path, approveCertReplace, enableWifi);
-      setInfo(`已成功安装到 ${rec.name}（Bundle ID: ${rec.bundle_id}）`);
+      const rec = await api.installUltrapod(
+        selectedUdid,
+        readyIpa?.metadata.path ?? null,
+        approveCertReplace,
+        enableWifi
+      );
+      setInstalledJustNow(true);
+      setInfo(`UltraPod-Lite v${rec.app_version} 已成功安装到 ${rec.name}！`);
       await refreshStatus();
     } catch (e) {
       setError(String(e));
@@ -152,7 +167,7 @@ export function App() {
     setInfo(null);
     setWorking(true);
     try {
-      const res = await api.renewNow(ipa?.path);
+      const res = await api.renewNow(readyIpa?.metadata.path);
       setKeeperResults(res);
       const renewedCount = res.filter((r) => r.renewed).length;
       setInfo(`续签检查完成：共 ${res.length} 台设备，本次成功续签 ${renewedCount} 台。`);
@@ -193,7 +208,7 @@ export function App() {
       if (resp.needs_2fa) {
         setInfo("Apple 已发送 6 位双重认证验证码，请在下方输入完成登录。");
       } else {
-        setInfo("Apple ID 登录成功。");
+        setInfo("Apple ID 登录成功，可以回到主页一键安装 UltraPod-Lite。");
       }
       await refreshStatus();
     } catch (e) {
@@ -232,6 +247,8 @@ export function App() {
   };
 
   const account = status?.account;
+  const hasPackageSource = Boolean(readyIpa || status?.config.github_repo);
+  const canOneClickInstall = Boolean(!working && selectedUdid && account?.signed_in && hasPackageSource);
 
   return (
     <div className="shell">
@@ -245,7 +262,7 @@ export function App() {
           </div>
           <div>
             <h1>UltraPod Installer</h1>
-            <p>iOS 自签与 7 天续签</p>
+            <p>UltraPod-Lite 专属安装器</p>
           </div>
         </div>
 
@@ -256,7 +273,7 @@ export function App() {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
           </svg>
-          安装 UltraPod
+          安装 UltraPod-Lite
         </button>
 
         <button
@@ -283,12 +300,18 @@ export function App() {
 
         <div className="sidebar-foot">
           <div>
+            安装包：{" "}
+            <span className={readyIpa ? "badge badge-ok" : "badge"}>
+              {readyIpa ? `v${readyIpa.metadata.short_version}` : "待获取"}
+            </span>
+          </div>
+          <div>
             账号：{" "}
             <span className={account?.signed_in ? "badge badge-ok" : "badge"}>
               {account?.signed_in ? account.apple_id_masked : "未登录"}
             </span>
           </div>
-          <div>关窗后自动缩入系统托盘常驻</div>
+          <div>关窗后自动缩入系统托盘保活续签</div>
         </div>
       </aside>
 
@@ -312,71 +335,111 @@ export function App() {
           <>
             <div className="page-header">
               <div>
-                <h2>安装 UltraPod-Lite</h2>
-                <p>选择本地未签名 .ipa 或从 GitHub Releases 拉取，签名后推送到已连接的 iPhone。</p>
+                <h2>一键安装 UltraPod-Lite 到 iPhone</h2>
+                <p>专为 UltraPod-Lite 打造的个人自签与 7 天 Wi-Fi 自动续签安装器，无需 Xcode 或付费开发者账号。</p>
               </div>
-              <button className="btn" onClick={refreshDevices} disabled={working}>
-                刷新设备
-              </button>
+              <span className={readyIpa ? "badge badge-ok" : "badge badge-warn"}>
+                {readyIpa
+                  ? `${originLabel(readyIpa.origin)} · v${readyIpa.metadata.short_version}`
+                  : status?.config.github_repo
+                    ? "安装时自动拉取最新 Release"
+                    : "未检测到内置安装包"}
+              </span>
             </div>
 
-            {status?.free_limits_notice && <div className="notice">{status.free_limits_notice}</div>}
-
             <div className="card">
-              <h3 className="card-title">1. 选择未签名 IPA</h3>
-              <div className="row">
-                <button className="btn" onClick={handlePickIpa} disabled={working}>
-                  选择本地 .ipa 文件
-                </button>
-                <button className="btn" onClick={handleDownloadRelease} disabled={working || !githubRepo}>
-                  拉取最新 GitHub Release
-                </button>
-              </div>
-              {ipa ? (
-                <div className="kv-grid">
-                  <div>
-                    <div className="kv-label">应用与版本</div>
+              <h3 className="card-title">安装准备（3 步完成）</h3>
+              <div className="step-list">
+                <div className="step-row">
+                  <div className="step-left">
+                    <span className={`step-num ${devices.length > 0 ? "done" : ""}`}>
+                      {devices.length > 0 ? "✓" : "1"}
+                    </span>
                     <div>
-                      {ipa.display_name} v{ipa.short_version} ({ipa.build_version})
+                      <div>
+                        <strong>连接你的 iPhone</strong>
+                      </div>
+                      <div className="mono">
+                        {devices.length > 0
+                          ? `已检测到 ${devices.length} 台设备`
+                          : "请用数据线连接电脑，并在 iPhone 弹窗点击「信任」"}
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <div className="kv-label">原始 Bundle ID</div>
-                    <div className="mono">{ipa.bundle_id}</div>
-                  </div>
-                  <div>
-                    <div className="kv-label">文件 SHA-256</div>
-                    <div className="mono">{ipa.sha256.slice(0, 24)}…</div>
-                  </div>
-                  <div>
-                    <div className="kv-label">大小</div>
-                    <div>{(ipa.size_bytes / (1024 * 1024)).toFixed(2)} MB</div>
-                  </div>
+                  <button className="btn" onClick={refreshDevices} disabled={working}>
+                    重新扫描
+                  </button>
                 </div>
-              ) : (
-                <div className="mono">尚未选择 .ipa（支持由 .github/workflows/build-ios-ipa.yml 构建的未签名包）</div>
-              )}
-            </div>
 
-            <div className="card">
-              <h3 className="card-title">2. 目标 iPhone 与签名选项</h3>
-              <div className="field">
-                <label>已连接设备（USB / 局域网 Wi-Fi）</label>
-                <select
-                  value={selectedUdid}
-                  onChange={(e) => setSelectedUdid(e.target.value)}
-                  disabled={devices.length === 0}
-                >
-                  {devices.length === 0 ? (
-                    <option value="">未检测到 iPhone（请通过 USB 连接并在手机上点「信任」）</option>
-                  ) : (
-                    devices.map((d) => (
-                      <option key={d.udid} value={d.udid}>
-                        {d.name} · {d.connection_type.toUpperCase()} {d.ios_version ? `· iOS ${d.ios_version}` : ""}
-                      </option>
-                    ))
+                {devices.length > 0 && (
+                  <div className="field">
+                    <label>选择要安装 UltraPod-Lite 的设备</label>
+                    <select value={selectedUdid} onChange={(e) => setSelectedUdid(e.target.value)}>
+                      {devices.map((d) => (
+                        <option key={d.udid} value={d.udid}>
+                          {d.name} · {d.connection_type.toUpperCase()}{" "}
+                          {d.ios_version ? `· iOS ${d.ios_version}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="step-row">
+                  <div className="step-left">
+                    <span className={`step-num ${account?.signed_in ? "done" : ""}`}>
+                      {account?.signed_in ? "✓" : "2"}
+                    </span>
+                    <div>
+                      <div>
+                        <strong>登录个人 Apple ID</strong>
+                      </div>
+                      <div className="mono">
+                        {account?.signed_in
+                          ? `${account.apple_id_masked}（${account.team_is_free ? "免费 7 天签名" : "付费开发者"}）`
+                          : "仅用于向 Apple 签发你自己的个人描述文件，密码仅存系统钥匙串"}
+                      </div>
+                    </div>
+                  </div>
+                  <button className="btn" onClick={() => setTab("account")} disabled={working}>
+                    {account?.signed_in ? "管理账号" : "去登录"}
+                  </button>
+                </div>
+
+                <div className="step-row">
+                  <div className="step-left">
+                    <span className={`step-num ${hasPackageSource ? "done" : ""}`}>
+                      {hasPackageSource ? "✓" : "3"}
+                    </span>
+                    <div>
+                      <div>
+                        <strong>UltraPod-Lite 安装包就绪</strong>
+                      </div>
+                      <div className="mono">
+                        {readyIpa
+                          ? `UltraPod-Lite v${readyIpa.metadata.short_version} (${(
+                              readyIpa.metadata.size_bytes /
+                              (1024 * 1024)
+                            ).toFixed(1)} MB) · 已校验专属标识`
+                          : status?.config.github_repo
+                            ? `将自动从 GitHub (${status.config.github_repo}) 拉取并校验 SHA-256`
+                            : "可将 UltraPod-Lite-unsigned.ipa 放于安装器同目录，或点右侧导入"}
+                      </div>
+                    </div>
+                  </div>
+                  {!readyIpa && (
+                    <div className="row">
+                      {status?.config.github_repo && (
+                        <button className="btn" onClick={handleDownloadRelease} disabled={working}>
+                          下载最新版
+                        </button>
+                      )}
+                      <button className="btn" onClick={handlePickIpa} disabled={working}>
+                        导入安装包
+                      </button>
+                    </div>
                   )}
-                </select>
+                </div>
               </div>
 
               <label className="checkbox-row">
@@ -385,33 +448,60 @@ export function App() {
                   checked={enableWifi}
                   onChange={(e) => setEnableWifi(e.target.checked)}
                 />
-                首次 USB 安装时开启 Wi-Fi 同步（用于后续 7 天免插线自动续签）
-              </label>
-
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={approveCertReplace}
-                  onChange={(e) => setApproveCertReplace(e.target.checked)}
-                />
-                明确允许在开发证书名额已满时撤销旧开发证书并重新签发
+                安装后开启 Wi-Fi 同步（同局域网下托盘自动完成每 7 天续签，无需再插线）
               </label>
 
               <div className="row">
-                <button
-                  className="btn btn-primary"
-                  onClick={handleInstall}
-                  disabled={working || !selectedUdid || !ipa || !account?.signed_in}
-                >
-                  {working ? "正在签名与安装…" : "签名并安装到 iPhone"}
+                <button className="btn btn-primary" onClick={handleInstall} disabled={!canOneClickInstall}>
+                  {working ? "正在签名并安装 UltraPod-Lite…" : "一键安装 UltraPod-Lite"}
                 </button>
-                {!account?.signed_in && (
-                  <button className="btn" onClick={() => setTab("account")}>
-                    先去登录 Apple ID
-                  </button>
-                )}
               </div>
             </div>
+
+            {installedJustNow && (
+              <div className="card">
+                <h3 className="card-title">在 iPhone 上完成最后 2 步即可打开 UltraPod-Lite</h3>
+                <div className="mono">
+                  1. 打开 iPhone「设置 → 通用 → VPN 与设备管理」，点你的 Apple ID 并选择「信任」。
+                </div>
+                <div className="mono">
+                  2. iOS 16+ 需在「设置 → 隐私与安全性 → 开发者模式」中开启开关并按提示重启一次。
+                </div>
+              </div>
+            )}
+
+            {status?.free_limits_notice && <div className="notice">{status.free_limits_notice}</div>}
+
+            <details className="advanced">
+              <summary>高级选项（切换本地 UltraPod-Lite .ipa / 证书替换确认）</summary>
+              <div className="step-list">
+                <div className="row">
+                  <button className="btn" onClick={handlePickIpa} disabled={working}>
+                    选择其他本地 UltraPod-Lite .ipa
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={handleDownloadRelease}
+                    disabled={working || !status?.config.github_repo}
+                  >
+                    从 GitHub Releases 更新最新版
+                  </button>
+                </div>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={approveCertReplace}
+                    onChange={(e) => setApproveCertReplace(e.target.checked)}
+                  />
+                  当免费账号开发证书名额已满时，明确授权撤销旧证书并重新签发
+                </label>
+                {readyIpa && (
+                  <div className="mono">
+                    当前包路径：{readyIpa.metadata.path}（SHA-256: {readyIpa.metadata.sha256.slice(0, 20)}…）
+                  </div>
+                )}
+              </div>
+            </details>
           </>
         )}
 
@@ -420,7 +510,7 @@ export function App() {
             <div className="page-header">
               <div>
                 <h2>设备与 7 天自动续签</h2>
-                <p>托盘守护每 6 小时检查一次 phones.json，到期前 ≤ 2 天且满足安全守卫时无人值守续签。</p>
+                <p>托盘守护每 6 小时检查一次已安装的 UltraPod-Lite，到期前 ≤ 2 天且满足安全守卫时自动 Wi-Fi 续签。</p>
               </div>
               <div className="row">
                 <button className="btn" onClick={refreshDevices} disabled={working}>
@@ -433,7 +523,7 @@ export function App() {
             </div>
 
             <div className="card">
-              <h3 className="card-title">已纳管设备 ({status?.tracked_devices.length ?? 0})</h3>
+              <h3 className="card-title">已安装 UltraPod-Lite 的设备 ({status?.tracked_devices.length ?? 0})</h3>
               {status && status.tracked_devices.length > 0 ? (
                 status.tracked_devices.map((d) => {
                   const left = daysLeft(d.profile_expires_at);
@@ -449,7 +539,7 @@ export function App() {
                           </span>
                         </div>
                         <div className="mono">
-                          {d.bundle_id} · v{d.app_version}
+                          UltraPod-Lite v{d.app_version} · {d.bundle_id}
                           {d.wifi_address ? ` · Wi-Fi ${d.wifi_address}` : ""}
                         </div>
                         {d.last_error && <div className="mono">上次失败：{d.last_error}</div>}
@@ -467,7 +557,7 @@ export function App() {
                   );
                 })
               ) : (
-                <div className="mono">暂无已安装的设备记录，完成首次安装后会自动纳入 7 天续签守护。</div>
+                <div className="mono">暂无设备记录，在首页完成首次安装后会自动纳入 7 天续签守护。</div>
               )}
 
               {keeperResults.length > 0 && (
@@ -481,8 +571,17 @@ export function App() {
             </div>
 
             <div className="card">
-              <h3 className="card-title">续签与中继源配置</h3>
+              <h3 className="card-title">更新源与续签配置</h3>
               <div className="row">
+                <div className="field">
+                  <label>UltraPod-Lite GitHub Releases 仓库（owner/repo）</label>
+                  <input
+                    type="text"
+                    value={githubRepo}
+                    onChange={(e) => setGithubRepo(e.target.value)}
+                    placeholder="your-name/UltraPod-Lite"
+                  />
+                </div>
                 <div className="field">
                   <label>Anisette v3 服务地址（支持自建 https:// 或 localhost）</label>
                   <input
@@ -490,15 +589,6 @@ export function App() {
                     value={anisetteUrl}
                     onChange={(e) => setAnisetteUrl(e.target.value)}
                     placeholder="https://ani.sidestore.io"
-                  />
-                </div>
-                <div className="field">
-                  <label>GitHub Releases 仓库（owner/repo，用于拉取未签名 IPA）</label>
-                  <input
-                    type="text"
-                    value={githubRepo}
-                    onChange={(e) => setGithubRepo(e.target.value)}
-                    placeholder="owner/UltraPod-Lite"
                   />
                 </div>
               </div>

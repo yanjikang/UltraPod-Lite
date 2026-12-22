@@ -97,11 +97,19 @@ export interface KeeperDeviceResult {
   error: string | null;
 }
 
+export type IpaOrigin = "bundled" | "cached" | "local" | "github_release";
+
+export interface ResolvedIpa {
+  origin: IpaOrigin;
+  metadata: IpaMetadata;
+}
+
 export interface StatusSnapshot {
   home_dir: string;
   config: InstallerConfig;
   account: AccountMeta;
   tracked_devices: PhoneRecord[];
+  ready_ipa: ResolvedIpa | null;
   free_limits_notice: string;
   busy: boolean;
 }
@@ -126,7 +134,7 @@ export const api = {
   signOutAppleId: () => invoke<AccountMeta>("sign_out_apple_id"),
   installUltrapod: (
     udid: string,
-    ipaPath: string,
+    ipaPath: string | null,
     approveCertificateReplacement: boolean,
     enableWifiRenewal: boolean
   ) =>
