@@ -94,11 +94,11 @@
 
 ### 3.4 iOS 桌面自签安装器（`installer/`，方案 B）
 - [x] 更新 `.github/workflows/build-ios-ipa.yml`，在 Release 发布或手动指定 `release_tag` 时将 `UltraPod-Lite-unsigned.ipa` 及 `.sha256` 校验文件自动附加至 GitHub Releases
-- [ ] 初始化 `installer/` Cargo Workspace（`core` + `cli` + `app/src-tauri`）与 React + Vite 极简前端壳（3 核心页 + 托盘常驻）
+- [x] 初始化 `installer/` Cargo Workspace（`core` + `cli` + `app/src-tauri`）与 React + Vite 极简前端壳（3 核心页 + 托盘常驻）
 - [x] 实现 `core` 基础模块：`vault.rs`（系统钥匙串与日志脱敏）、`keeper.rs`（7 天到期状态 `phones.json` 与自动续签守卫）、`ipa_source.rs`（本地 `.ipa` 与 GitHub Releases 拉取）及单元测试
 - [x] 实现 `apple/`（GSA-SRP 登录、2FA、可配置远程 Anisette v3、证书与描述文件签发）与 `sign/`（`.ipa` 重签）
-- [x] 实现 `device/`（基于 `idevice` 的 USB/Wi-Fi 发现、配对与安装）与 `setup.rs` 编排器并接入 `cli`
-- [ ] 在安装好本地 Rust 工具链（`rustup` + MSVC Build Tools）后执行 `cargo test`、桌面端构建与 iPhone 真机自签/续签联调
+- [x] 实现 `device/`（基于 `idevice` 的 USB/Wi-Fi 发现、配对与安装）与 `setup.rs` 编排器并接入 `cli` 与 Tauri 2 桌面壳（托盘常驻、关窗隐藏、6h `keeper_loop`）
+- [ ] 连接 iPhone 真机执行首次 USB 自签安装与 7 天 Wi-Fi 自动续签端到端联调
 
 ### Phase 3 验收标准
 - iOS 真机可正常授权并控制 Apple Music 与 Spotify 播放；Android 真机可控制 Spotify 及授权播放 Apple Music。
