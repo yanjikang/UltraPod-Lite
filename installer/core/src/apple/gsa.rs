@@ -27,7 +27,9 @@ const XCODE_APP_TOKEN_KEY: &str = "com.apple.gs.xcode.auth";
 /// Required because `gsa.apple.com` is issued by `Apple Server Authentication CA` -> `Apple Root CA - G3`,
 /// which is not present in Mozilla `webpki-roots` or the default Windows trust store.
 pub fn build_apple_http_client() -> Result<reqwest::Client> {
-    let mut builder = reqwest::Client::builder().http1_title_case_headers();
+    let mut builder = reqwest::Client::builder()
+        .http1_only()
+        .http1_title_case_headers();
     for root in KnownCertificate::all_roots() {
         let der = root
             .encode_der()
@@ -152,15 +154,29 @@ async fn post_gsa_plist(
         .unwrap_or_else(|_| HeaderValue::from_static("akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0"));
     headers.insert(reqwest::header::USER_AGENT, ua);
 
-    let resp_bytes = client
-        .post(GSA_ENDPOINT)
-        .headers(headers)
-        .body(xml)
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
+    let mut resp_bytes = None;
+    for attempt in 0..2 {
+        let resp = client
+            .post(GSA_ENDPOINT)
+            .headers(headers.clone())
+            .body(xml.clone())
+            .send()
+            .await?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+            if attempt == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                continue;
+            }
+            return Err(InstallerError::Auth(
+                "苹果认证服务器返回 503（常见于当前代理节点 IP 被苹果限流/拦截）。请在代理软件中将 apple.com 设为直连（DIRECT）或切换节点后重试。".into(),
+            ));
+        }
+        resp_bytes = Some(resp.error_for_status()?.bytes().await?);
+        break;
+    }
+    let resp_bytes = resp_bytes
+        .ok_or_else(|| InstallerError::Auth("empty response from Apple GSA".into()))?;
 
     let root = plist::Value::from_reader(Cursor::new(&resp_bytes))?
         .into_dictionary()
