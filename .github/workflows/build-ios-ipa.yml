@@ -32,9 +32,25 @@ permissions:
   contents: write
 
 jobs:
+  verify-dart:
+    name: Verify Dart & Unit Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test test/relay_adapter_test.dart
+
   build-ios-ipa:
     name: Build Unsigned iOS IPA
-    runs-on: macos-15
+    runs-on: macos-latest
     defaults:
       run:
         working-directory: app
