@@ -26,7 +26,7 @@ class SqliteLocalLibraryStore implements LocalLibraryStore {
       }
       return databaseFactoryFfi;
     }
-    return sqflite.databaseFactory;
+    return sqflite.databaseFactorySqflitePlugin;
   }
 
   Future<void> _ensurePhase2Tables(Database db) async {
