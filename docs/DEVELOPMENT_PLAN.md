@@ -87,6 +87,16 @@
 - [x] **iOS / Android 端**：通过 Platform Channel 接入 `SpotifyAppRemote` SDK（控制本机 Spotify App 播放、队列与状态同步）
 - [x] 完善登录态刷新、未安装官方客户端/非 Premium 账号时的友好错误提示
 
+**SDK 集成与 Spotify Developer Dashboard 配置说明**：
+- **iOS (`SpotifyiOS`)**：已通过 Swift Package Manager（`app/ios/Runner.xcodeproj/project.pbxproj`）接入官方 `https://github.com/spotify/ios-sdk`（`upToNextMajorVersion`，`>= 5.0.1`），CI 构建与 Xcode 会自动解析并激活 `SpotifyChannelHandler.swift` 中的 `#if canImport(SpotifyiOS)`。
+- **Android (`spotify-app-remote`)**：`app/android/app/build.gradle.kts` 已配置自动加载 `app/android/app/libs/*.aar`；将官方 `spotify/android-sdk` Releases 中的 `spotify-app-remote-release-*.aar` 放入该目录并重新构建即可生效。
+- **Redirect URI**：`ultrapod://spotify-callback`（在后台填入后先点「添加 / Add」，再点「保存 / Save」）
+- **代码对应位置**：
+  - Dart 默认值：`app/lib/sources/spotify/spotify_source_adapter.dart`（`defaultRedirectUri`）
+  - Android 回调拦截：`app/android/app/src/main/kotlin/com/ultrapod/ultrapod_lite/SpotifyChannelHandler.kt`、`app/android/app/src/main/AndroidManifest.xml`
+  - iOS 回调处理：`app/ios/Runner/SpotifyChannelHandler.swift`
+- **兼容性提示**：若新创建的 Spotify 应用拒绝自定义 Scheme（提示 `Please enter a valid redirect URI`），需改为 loopback 地址（`http://127.0.0.1:<端口>/callback`）并同步更新上述三端回调配置。
+
 ### 3.3 自托管中继音源（网易云 / QQ 音乐，个人自用）
 - [x] 新增 `relay/` 独立 Node 服务（零第三方依赖）：网易云手机号验证码登录与 Cookie 导入、QQ 音乐 Cookie 导入、登录态校验、用户歌单/歌单详情/歌曲播放地址/歌词代理；凭据仅存本地与自托管中继
 - [x] 在 `AudioSourceType` 新增 `netease` / `qqMusic`，实现 `AudioSourceAdapter` 与按音源独立的曲库/歌单/收藏/队列/断点隔离
