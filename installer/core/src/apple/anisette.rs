@@ -185,13 +185,46 @@ impl AnisetteData {
         Ok(headers)
     }
 
+    /// Minimal Anisette headers required on 2FA and Developer Portal HTTP requests.
+    pub fn to_auth_header_map(&self) -> Result<HeaderMap> {
+        let mut headers = HeaderMap::new();
+        let pairs = [
+            ("X-Mme-Device-Id", self.device_id.as_str()),
+            ("X-Apple-I-MD", self.one_time_password.as_str()),
+            ("X-Apple-I-MD-M", self.machine_id.as_str()),
+        ];
+        for (k, v) in pairs {
+            if v.is_empty() {
+                continue;
+            }
+            let name = HeaderName::from_bytes(k.as_bytes())
+                .map_err(|e| InstallerError::Auth(format!("invalid header name {k}: {e}")))?;
+            let val = HeaderValue::from_str(v)
+                .map_err(|e| InstallerError::Auth(format!("invalid header value for {k}: {e}")))?;
+            headers.insert(name, val);
+        }
+        Ok(headers)
+    }
+
     pub fn to_cpd_plist_dict(&self) -> plist::Dictionary {
         let mut cpd = plist::Dictionary::new();
-        cpd.insert("bootstrap".into(), plist::Value::Boolean(true));
-        cpd.insert("icscrec".into(), plist::Value::Boolean(true));
-        cpd.insert("pbe".into(), plist::Value::Boolean(false));
-        cpd.insert("prkgen".into(), plist::Value::Boolean(true));
+        cpd.insert("bootstrap".into(), plist::Value::String("true".into()));
+        cpd.insert("icscrec".into(), plist::Value::String("true".into()));
+        cpd.insert(
+            "loc".into(),
+            plist::Value::String(if self.locale.is_empty() {
+                "en_US".into()
+            } else {
+                self.locale.clone()
+            }),
+        );
+        cpd.insert("pbe".into(), plist::Value::String("false".into()));
+        cpd.insert("prkgen".into(), plist::Value::String("true".into()));
         cpd.insert("svct".into(), plist::Value::String("iCloud".into()));
+        cpd.insert(
+            "X-Mme-Device-Id".into(),
+            plist::Value::String(self.device_id.clone()),
+        );
         cpd.insert(
             "X-Apple-I-MD".into(),
             plist::Value::String(self.one_time_password.clone()),
@@ -199,34 +232,6 @@ impl AnisetteData {
         cpd.insert(
             "X-Apple-I-MD-M".into(),
             plist::Value::String(self.machine_id.clone()),
-        );
-        cpd.insert(
-            "X-Apple-I-MD-RINFO".into(),
-            plist::Value::String(self.routing_info.clone()),
-        );
-        cpd.insert(
-            "X-Apple-I-MD-LU".into(),
-            plist::Value::String(self.local_user_id.clone()),
-        );
-        cpd.insert(
-            "X-Apple-I-SRL-NO".into(),
-            plist::Value::String(self.serial_number.clone()),
-        );
-        cpd.insert(
-            "X-Mme-Device-Id".into(),
-            plist::Value::String(self.device_id.clone()),
-        );
-        cpd.insert(
-            "X-Apple-I-Client-Time".into(),
-            plist::Value::String(self.client_time.clone()),
-        );
-        cpd.insert(
-            "X-Apple-Locale".into(),
-            plist::Value::String(self.locale.clone()),
-        );
-        cpd.insert(
-            "X-Apple-I-TimeZone".into(),
-            plist::Value::String(self.time_zone.clone()),
         );
         cpd
     }

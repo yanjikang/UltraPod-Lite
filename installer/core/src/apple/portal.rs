@@ -1,5 +1,5 @@
 use crate::apple::anisette::AnisetteData;
-use crate::apple::gsa::AppleSession;
+use crate::apple::gsa::{build_grandslam_base_headers, AppleSession};
 use crate::error::{InstallerError, Result};
 use crate::util::hex_encode;
 use chrono::{DateTime, Utc};
@@ -190,19 +190,12 @@ impl<'a> DeveloperPortalClient<'a> {
         let mut xml = Vec::new();
         plist::Value::Dictionary(body).to_writer_xml(&mut xml)?;
 
-        let mut headers = self.anisette.to_header_map()?;
-        headers.insert(
-            reqwest::header::CONTENT_TYPE,
-            reqwest::header::HeaderValue::from_static("text/x-xml-plist"),
-        );
-        headers.insert(
-            reqwest::header::ACCEPT,
-            reqwest::header::HeaderValue::from_static("text/x-xml-plist"),
-        );
-        headers.insert(
-            reqwest::header::USER_AGENT,
-            reqwest::header::HeaderValue::from_static("Xcode"),
-        );
+        let mut headers = build_grandslam_base_headers(self.anisette)?;
+        for (k, v) in self.anisette.to_auth_header_map()? {
+            if let Some(name) = k {
+                headers.insert(name, v);
+            }
+        }
         headers.insert(
             reqwest::header::HeaderName::from_static("x-apple-gs-token"),
             reqwest::header::HeaderValue::from_str(
@@ -371,10 +364,25 @@ impl<'a> DeveloperPortalClient<'a> {
         csr_pem: &str,
         machine_name: &str,
     ) -> Result<String> {
+        let mut machine_hash = Sha256::new();
+        machine_hash.update(team_id.as_bytes());
+        machine_hash.update(machine_name.as_bytes());
+        machine_hash.update(Utc::now().timestamp_nanos_opt().unwrap_or_default().to_le_bytes());
+        let h = hex_encode(&machine_hash.finalize()).to_ascii_uppercase();
+        let machine_id = format!(
+            "{}-{}-{}-{}-{}",
+            &h[0..8],
+            &h[8..12],
+            &h[12..16],
+            &h[16..20],
+            &h[20..32]
+        );
+
         let mut body = plist::Dictionary::new();
         body.insert("teamId".into(), plist::Value::String(team_id.into()));
         body.insert("csrContent".into(), plist::Value::String(csr_pem.into()));
         body.insert("machineName".into(), plist::Value::String(machine_name.into()));
+        body.insert("machineId".into(), plist::Value::String(machine_id));
         let resp = self
             .post_action("ios/submitDevelopmentCSR.action", body)
             .await?;
@@ -389,12 +397,31 @@ impl<'a> DeveloperPortalClient<'a> {
     }
 
     pub async fn register_device(&self, team_id: &str, udid: &str, name: &str) -> Result<()> {
+        let mut list_body = plist::Dictionary::new();
+        list_body.insert("teamId".into(), plist::Value::String(team_id.into()));
+        if let Ok(list_resp) = self.post_action("ios/listDevices.action", list_body).await {
+            if let Some(arr) = list_resp.get("devices").and_then(|v| v.as_array()) {
+                let already = arr.iter().any(|item| {
+                    item.as_dictionary()
+                        .and_then(|d| d.get("deviceNumber"))
+                        .and_then(|v| v.as_string())
+                        == Some(udid)
+                });
+                if already {
+                    return Ok(());
+                }
+            }
+        }
+
         let mut body = plist::Dictionary::new();
         body.insert("teamId".into(), plist::Value::String(team_id.into()));
         body.insert("deviceNumber".into(), plist::Value::String(udid.into()));
-        body.insert("deviceName".into(), plist::Value::String(name.into()));
-        let _ = self.post_action("ios/addDevice.action", body).await;
-        Ok(())
+        body.insert("name".into(), plist::Value::String(name.into()));
+        match self.post_action("ios/addDevice.action", body).await {
+            Ok(_) => Ok(()),
+            Err(InstallerError::Auth(ref msg)) if msg.contains("(35)") => Ok(()),
+            Err(err) => Err(err),
+        }
     }
 
     pub async fn ensure_app_id(
@@ -403,6 +430,19 @@ impl<'a> DeveloperPortalClient<'a> {
         bundle_id: &str,
         name: &str,
     ) -> Result<AppIdRecord> {
+        let safe_name: String = name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == ' ' { c } else { ' ' })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let safe_name = if safe_name.is_empty() {
+            "UltraPod Lite".to_string()
+        } else {
+            safe_name
+        };
+
         let mut list_body = plist::Dictionary::new();
         list_body.insert("teamId".into(), plist::Value::String(team_id.into()));
         let list_resp = self.post_action("ios/listAppIds.action", list_body).await?;
@@ -421,7 +461,7 @@ impl<'a> DeveloperPortalClient<'a> {
                             name: d
                                 .get("name")
                                 .and_then(|v| v.as_string())
-                                .unwrap_or(name)
+                                .unwrap_or(&safe_name)
                                 .to_string(),
                         });
                     }
@@ -432,7 +472,7 @@ impl<'a> DeveloperPortalClient<'a> {
         let mut add_body = plist::Dictionary::new();
         add_body.insert("teamId".into(), plist::Value::String(team_id.into()));
         add_body.insert("identifier".into(), plist::Value::String(bundle_id.into()));
-        add_body.insert("name".into(), plist::Value::String(name.into()));
+        add_body.insert("name".into(), plist::Value::String(safe_name.clone()));
         let add_resp = self.post_action("ios/addAppId.action", add_body).await?;
         let d = add_resp
             .get("appId")
@@ -445,7 +485,7 @@ impl<'a> DeveloperPortalClient<'a> {
                 .unwrap_or("")
                 .to_string(),
             identifier: bundle_id.to_string(),
-            name: name.to_string(),
+            name: safe_name,
         })
     }
 

@@ -22,7 +22,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstallOptions {
@@ -46,6 +46,9 @@ pub struct SetupOrchestrator {
     paths: InstallerPaths,
     http: reqwest::Client,
     busy: Arc<AtomicBool>,
+    /// In-memory only credentials retained while waiting for 6-digit 2FA completion,
+    /// so post-2FA re-login works even when `save_password` is false.
+    pending_login: Mutex<Option<(String, String, bool)>>,
 }
 
 struct BusyGuard(Arc<AtomicBool>);
@@ -63,6 +66,7 @@ impl SetupOrchestrator {
             paths,
             http,
             busy: Arc::new(AtomicBool::new(false)),
+            pending_login: Mutex::new(None),
         }
     }
 
@@ -98,6 +102,9 @@ impl SetupOrchestrator {
 
         match outcome {
             LoginOutcome::TwoFactorRequired(pending) => {
+                if let Ok(mut slot) = self.pending_login.lock() {
+                    *slot = Some((apple_id.to_string(), password.to_string(), save_password));
+                }
                 let pending_json = serde_json::to_string(&pending)?;
                 let meta = store.save_credentials(
                     apple_id,
@@ -111,6 +118,9 @@ impl SetupOrchestrator {
                 Ok((meta, Some(pending)))
             }
             LoginOutcome::Authenticated(session) => {
+                if let Ok(mut slot) = self.pending_login.lock() {
+                    *slot = None;
+                }
                 let anisette = fetch_anisette(&self.http, &cfg.anisette_url, &self.paths).await?;
                 let portal = DeveloperPortalClient::new(&self.http, &session, &anisette);
                 let teams = portal.list_teams().await.unwrap_or_default();
@@ -138,14 +148,22 @@ impl SetupOrchestrator {
         let pending: PendingTwoFactor = serde_json::from_str(&pending_raw)?;
         submit_two_factor_code(&self.http, &self.paths, &pending, code).await?;
 
-        // Re-authenticate with saved credentials to obtain full Xcode session tokens.
-        let apple_id = store
-            .load_apple_id()?
-            .ok_or_else(|| InstallerError::Auth("Apple ID missing after 2FA".into()))?;
-        let password = store.load_password()?.ok_or_else(|| {
-            InstallerError::Auth("Re-enter Apple ID password to finish login after 2FA".into())
-        })?;
-        let (meta, _) = self.sign_in_apple_id(&apple_id, &password, true).await?;
+        // Re-authenticate to obtain full Xcode app token (`com.apple.gs.xcode.auth`).
+        let mem = self.pending_login.lock().ok().and_then(|g| g.clone());
+        let (apple_id, password, save_password) = if let Some(creds) = mem {
+            creds
+        } else {
+            let apple_id = store
+                .load_apple_id()?
+                .ok_or_else(|| InstallerError::Auth("Apple ID missing after 2FA".into()))?;
+            let password = store.load_password()?.ok_or_else(|| {
+                InstallerError::Auth("请重新输入 Apple ID 密码以完成双重认证后的登录".into())
+            })?;
+            (apple_id, password, true)
+        };
+        let (meta, _) = self
+            .sign_in_apple_id(&apple_id, &password, save_password)
+            .await?;
         Ok(meta)
     }
 
