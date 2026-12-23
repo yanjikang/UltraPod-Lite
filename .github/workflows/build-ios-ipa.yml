@@ -127,6 +127,7 @@ jobs:
           rm -rf build/ios/ipa
           mkdir -p build/ios/ipa/Payload
           cp -R "$APP_PATH" build/ios/ipa/Payload/Runner.app
+          chmod -R u+w build/ios/ipa/Payload/Runner.app
           cd build/ios/ipa
           zip -r -9 UltraPod-Lite-unsigned.ipa Payload
           shasum -a 256 UltraPod-Lite-unsigned.ipa > UltraPod-Lite-unsigned.ipa.sha256

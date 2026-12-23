@@ -21,10 +21,12 @@ use isideload::sideload::builder::{ExtensionsBehavior, ExtensionsBehaviorSelecti
 use isideload::sideload::{SideloaderBuilder, TeamSelection};
 use isideload::util::callbacks::{ExtensionsBehaviorCallbackBox, MaxCertsCallbackBox};
 use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
+use zip::ZipArchive;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstallOptions {
@@ -52,6 +54,88 @@ struct ActiveAppleSession {
 impl ActiveAppleSession {
     fn is_expired(&self, now: DateTime<Utc>) -> bool {
         now >= self.created_at + Duration::hours(6)
+    }
+}
+
+/// Recursively clears Windows read-only attributes so `apple-codesign-quick` and
+/// `remove_dir_all` never hit `os error 5 (ACCESS_DENIED)` on `0555` framework binaries.
+fn clear_readonly_recursive(path: &Path) {
+    if let Ok(meta) = fs::metadata(path) {
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            perms.set_readonly(false);
+            let _ = fs::set_permissions(path, perms);
+        }
+        if meta.is_dir() {
+            if let Ok(entries) = fs::read_dir(path) {
+                for entry in entries.flatten() {
+                    clear_readonly_recursive(&entry.path());
+                }
+            }
+        }
+    }
+}
+
+/// Extracts an `.ipa` archive into `dest_dir` with all files writable (no `ReadOnly` bit on Windows)
+/// and returns the extracted `Payload/<App>.app` directory path for `isideload::Sideloader`.
+fn extract_ipa_writable(ipa_path: &Path, dest_dir: &Path) -> Result<PathBuf> {
+    if dest_dir.exists() {
+        clear_readonly_recursive(dest_dir);
+        let _ = fs::remove_dir_all(dest_dir);
+    }
+    fs::create_dir_all(dest_dir)?;
+
+    let file = File::open(ipa_path)?;
+    let mut archive = ZipArchive::new(file)?;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i)?;
+        let Some(rel_path) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+            return Err(InstallerError::InvalidIpa(format!(
+                "unsafe path in IPA archive: {}",
+                entry.name()
+            )));
+        };
+        let out_path = dest_dir.join(&rel_path);
+        if entry.is_dir() {
+            fs::create_dir_all(&out_path)?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let mut out_file = File::create(&out_path)?;
+            std::io::copy(&mut entry, &mut out_file)?;
+            #[cfg(unix)]
+            if let Some(mode) = entry.unix_mode() {
+                use std::os::unix::fs::PermissionsExt;
+                // Preserve execute bits while ensuring owner write bit (0o200) is always set.
+                let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(mode | 0o200));
+            }
+        }
+    }
+    clear_readonly_recursive(dest_dir);
+
+    let payload_dir = dest_dir.join("Payload");
+    if !payload_dir.is_dir() {
+        return Err(InstallerError::InvalidIpa("IPA missing Payload/ directory".into()));
+    }
+    for entry in fs::read_dir(&payload_dir)? {
+        let entry = entry?;
+        let p = entry.path();
+        if p.is_dir() && p.extension().and_then(|e| e.to_str()) == Some("app") {
+            return Ok(p);
+        }
+    }
+    Err(InstallerError::InvalidIpa(
+        "IPA Payload/ directory does not contain an .app bundle".into(),
+    ))
+}
+
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        clear_readonly_recursive(&self.0);
+        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -382,10 +466,18 @@ impl SetupOrchestrator {
             }
         };
 
+        let extract_root = std::env::temp_dir().join(format!(
+            "ultrapod_stage_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_millis()
+        ));
+        let _extract_guard = TempDirGuard(extract_root.clone());
+        let extracted_app_dir = extract_ipa_writable(&opts.ipa_path, &extract_root)?;
+
         sideloader
             .install_app(
                 &provider,
-                opts.ipa_path.clone(),
+                extracted_app_dir,
                 false,
                 Some(progress_cb),
                 None,
@@ -524,5 +616,53 @@ impl SetupOrchestrator {
         }
 
         Ok(results)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    use zip::ZipWriter;
+
+    #[test]
+    fn extract_ipa_writable_clears_readonly_on_0555_framework_binaries() {
+        let base = std::env::temp_dir().join(format!(
+            "ultrapod_extract_test_{}",
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let _cleanup = TempDirGuard(base.clone());
+        fs::create_dir_all(&base).unwrap();
+
+        let ipa_path = base.join("test.ipa");
+        {
+            let file = File::create(&ipa_path).unwrap();
+            let mut zip = ZipWriter::new(file);
+            let ro_opts = SimpleFileOptions::default().unix_permissions(0o555);
+            zip.start_file("Payload/Runner.app/Info.plist", ro_opts)
+                .unwrap();
+            zip.write_all(b"<plist></plist>").unwrap();
+            zip.start_file(
+                "Payload/Runner.app/Frameworks/SpotifyiOS.framework/SpotifyiOS",
+                ro_opts,
+            )
+            .unwrap();
+            zip.write_all(b"macho-bytes").unwrap();
+            zip.finish().unwrap();
+        }
+
+        let extract_dir = base.join("extracted");
+        let app_dir = extract_ipa_writable(&ipa_path, &extract_dir).unwrap();
+        assert_eq!(app_dir.file_name().and_then(|s| s.to_str()), Some("Runner.app"));
+
+        let bin_path = app_dir.join("Frameworks/SpotifyiOS.framework/SpotifyiOS");
+        let meta = fs::metadata(&bin_path).unwrap();
+        assert!(
+            !meta.permissions().readonly(),
+            "extracted 0555 binary must be writable on Windows for in-place codesigning"
+        );
+        let mut f = fs::OpenOptions::new().write(true).open(&bin_path).unwrap();
+        f.write_all(b"signed").unwrap();
     }
 }
