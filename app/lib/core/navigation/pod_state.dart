@@ -426,12 +426,17 @@ class PodController extends ChangeNotifier {
       await reloadSourceCatalog(AudioSourceType.appleMusic, notify: false);
       await reloadSourceCatalog(AudioSourceType.netease, notify: false);
       await reloadSourceCatalog(AudioSourceType.qqMusic, notify: false);
+      await _restoreUiSettings();
+      await _restorePersistedFavorites();
       await _restorePersistedSourceSessions();
     } catch (_) {
       // 忽略无权限环境，回退内置演示曲库
     }
 
     final initialState = playbackState;
+    if (activeCapabilities.supportsPlaybackSpeed && initialState.speed != 1.0) {
+      await playerEngine.setSpeed(initialState.speed);
+    }
     final track = initialState.currentTrack;
     if (track != null) {
       final playable = await _resolveRelayTrackIfNeeded(track);
@@ -473,17 +478,99 @@ class PodController extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const String _uiSettingsKey = 'ui_preferences_v1';
+
   static String _sessionStorageKey(AudioSourceType source) =>
       'source_playback_session_${source.name}_v1';
 
-  /// 持久化指定音源的独立播放队列焦点与断点进度
+  static String _favoritesStorageKey(AudioSourceType source) =>
+      'source_favorites_${source.name}_v1';
+
+  Future<void> _persistUiSettings() async {
+    try {
+      final payload = jsonEncode({
+        'skinId': skinController.current.id,
+        'hardwareFullScreenMode': skinController.hardwareFullScreenMode,
+        'activeSource': _activeSource.name,
+      });
+      await libraryStore.saveSetting(_uiSettingsKey, payload);
+    } catch (_) {}
+  }
+
+  Future<void> _restoreUiSettings() async {
+    try {
+      final raw = await libraryStore.loadSetting(_uiSettingsKey);
+      if (raw == null || raw.isEmpty) return;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final savedSkinId = map['skinId'] as String?;
+      if (savedSkinId != null && savedSkinId.isNotEmpty) {
+        skinController.selectSkinById(savedSkinId);
+      }
+      final hw = map['hardwareFullScreenMode'];
+      if (hw is bool) {
+        skinController.setHardwareMode(hw);
+      }
+      final savedSource = map['activeSource'] as String?;
+      if (savedSource != null && savedSource.isNotEmpty) {
+        for (final candidate in AudioSourceType.values) {
+          if (candidate.name == savedSource) {
+            _activeSource = candidate;
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistSourceFavorites(AudioSourceType source) async {
+    try {
+      final ids = (_favoritesBySource[source] ?? const <String>{}).toList();
+      await libraryStore.saveSetting(_favoritesStorageKey(source), jsonEncode(ids));
+    } catch (_) {}
+  }
+
+  Future<void> _restorePersistedFavorites() async {
+    for (final src in AudioSourceType.values) {
+      if (src == AudioSourceType.local) continue;
+      try {
+        final raw = await libraryStore.loadSetting(_favoritesStorageKey(src));
+        if (raw == null || raw.isEmpty) continue;
+        final decoded = jsonDecode(raw);
+        if (decoded is! List) continue;
+        final favs = decoded.map((e) => e.toString()).toSet();
+        if (favs.isEmpty) continue;
+        _favoritesBySource[src] = favs;
+        final albums = _albumsBySource[src] ?? const [];
+        if (albums.isNotEmpty) {
+          _albumsBySource[src] = albums
+              .map(
+                (a) => a.copyWith(
+                  tracks: a.tracks
+                      .map((t) => t.copyWith(isFavorite: favs.contains(t.id)))
+                      .toList(growable: false),
+                ),
+              )
+              .toList(growable: false);
+        }
+        final state = _playbackBySource[src];
+        if (state != null && state.queue.isNotEmpty) {
+          _playbackBySource[src] = state.copyWith(
+            queue: state.queue
+                .map((t) => t.copyWith(isFavorite: favs.contains(t.id)))
+                .toList(growable: false),
+          );
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// 持久化指定音源的独立播放队列焦点、循环模式、倍速与断点进度
   Future<void> persistSourceSession(AudioSourceType source) async {
     try {
       final state = playbackStateFor(source);
       final current = state.currentTrack;
-      if (current == null) return;
       final payload = jsonEncode({
-        'trackId': current.id,
+        if (current != null) 'trackId': current.id,
         'positionMs': state.position.inMilliseconds,
         'speed': state.speed,
         'repeatMode': state.repeatMode.name,
@@ -503,20 +590,27 @@ class PodController extends ChangeNotifier {
         final savedSpeed = ((map['speed'] as num?)?.toDouble() ?? 1.0).clamp(0.1, 2.0);
         final repeatRaw = map['repeatMode'] as String?;
         final curState = playbackStateFor(src);
-        if (curState.queue.isEmpty) continue;
+
+        RepeatMode mode = curState.repeatMode;
+        for (final candidate in RepeatMode.values) {
+          if (candidate.name == repeatRaw) {
+            mode = candidate;
+            break;
+          }
+        }
+        if (curState.queue.isEmpty) {
+          _playbackBySource[src] = curState.copyWith(
+            speed: savedSpeed,
+            repeatMode: mode,
+          );
+          continue;
+        }
 
         var targetIdx = curState.currentIndex;
         if (savedTrackId != null) {
           final foundIdx = curState.queue.indexWhere((t) => t.id == savedTrackId);
           if (foundIdx >= 0) {
             targetIdx = foundIdx;
-          }
-        }
-        RepeatMode mode = curState.repeatMode;
-        for (final candidate in RepeatMode.values) {
-          if (candidate.name == repeatRaw) {
-            mode = candidate;
-            break;
           }
         }
         final targetTrack = curState.queue[targetIdx];
@@ -1503,6 +1597,7 @@ class PodController extends ChangeNotifier {
     unawaited(persistSourceSession(_activeSource));
 
     _activeSource = target;
+    unawaited(_persistUiSettings());
     _capabilityNotice = null;
     _nowPlayingOverlay = NowPlayingOverlayMode.none;
     _nowPlayingSpeedScrubLocked = false;
@@ -1557,6 +1652,8 @@ class PodController extends ChangeNotifier {
     );
     if (track.sourceType == AudioSourceType.local) {
       libraryStore.updateTrackFavorite(track.id, nowFav);
+    } else {
+      unawaited(_persistSourceFavorites(track.sourceType));
     }
     notifyListeners();
   }
@@ -2142,6 +2239,7 @@ class PodController extends ChangeNotifier {
             hasChevron: false,
             onSelect: () {
               skinController.toggleHardwareMode();
+              unawaited(_persistUiSettings());
               notifyListeners();
             },
           ),
@@ -2198,7 +2296,7 @@ class PodController extends ChangeNotifier {
                 _push(PodPageType.appleMusicSettings, 'Apple Music'),
           ),
           PodMenuItem(
-            title: '网易云音乐（自托管中继）',
+            title: '网易云音乐（直连 / 中继）',
             trailing: neteaseAdapter.isLoggedIn
                 ? neteaseAdapter.authClient.session.displayName
                 : '未登录',
@@ -2209,7 +2307,7 @@ class PodController extends ChangeNotifier {
             ),
           ),
           PodMenuItem(
-            title: 'QQ 音乐（自托管中继）',
+            title: 'QQ 音乐（直连 / 中继）',
             trailing: qqMusicAdapter.isLoggedIn
                 ? qqMusicAdapter.authClient.session.displayName
                 : '未登录',
@@ -2766,6 +2864,7 @@ class PodController extends ChangeNotifier {
             hasChevron: false,
             onSelect: () {
               skinController.selectSkin(i);
+              unawaited(_persistUiSettings());
               notifyListeners();
             },
           );
@@ -2777,6 +2876,7 @@ class PodController extends ChangeNotifier {
             hasChevron: false,
             onSelect: () async {
               await skinController.pickAndImportUpskinFile();
+              unawaited(_persistUiSettings());
               notifyListeners();
             },
           ),
@@ -2785,6 +2885,7 @@ class PodController extends ChangeNotifier {
             hasChevron: false,
             onSelect: () async {
               await skinController.importSampleUpskin(persist: true);
+              unawaited(_persistUiSettings());
               notifyListeners();
             },
           ),
@@ -2794,6 +2895,7 @@ class PodController extends ChangeNotifier {
               hasChevron: false,
               onSelect: () async {
                 await skinController.removeCustomSkin(skinController.current.id);
+                unawaited(_persistUiSettings());
                 final maxIdx = currentItems().length - 1;
                 if (_stack.last.selectedIndex > maxIdx && maxIdx >= 0) {
                   _stack.last.selectedIndex = maxIdx;
@@ -3089,6 +3191,7 @@ class PodController extends ChangeNotifier {
       repeatMode: nextMode,
       shuffledOrder: shuffled,
     );
+    unawaited(persistSourceSession(_activeSource));
     notifyListeners();
   }
 
@@ -3100,6 +3203,7 @@ class PodController extends ChangeNotifier {
     final clamped = (newSpeed.clamp(0.1, 2.0) * 10).round() / 10.0;
     _playbackBySource[_activeSource] = playbackState.copyWith(speed: clamped);
     await playerEngine.setSpeed(clamped);
+    unawaited(persistSourceSession(_activeSource));
     notifyListeners();
   }
 

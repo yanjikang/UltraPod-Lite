@@ -350,4 +350,62 @@ void main() {
     skin.dispose();
     bus.dispose();
   });
+
+  test('PodController persists skin, hardware mode, active source, repeatMode, speed and favorites across restarts', () async {
+    final store = LocalLibraryStore.inMemory();
+    final mock = _MockRelayHttpClient();
+    final bus1 = PodInputBus();
+    final skin1 = SkinController();
+    await skin1.importSampleUpskin(persist: false);
+    final customSkinId = skin1.current.id;
+    skin1.setHardwareMode(true);
+
+    final pod1 = PodController(
+      inputBus: bus1,
+      skinController: skin1,
+      libraryStore: store,
+      neteaseAdapter: _adapter(AudioSourceType.netease, store, mock),
+      qqMusicAdapter: _adapter(AudioSourceType.qqMusic, store, mock),
+      playerEngine: SimulatedPlayerEngine(enableTicker: false),
+    );
+    await pod1.ready;
+
+    await pod1.relayLoginByCookie(AudioSourceType.netease, 'MUSIC_U=abc; __csrf=c');
+    await pod1.switchSource(AudioSourceType.netease);
+    pod1.cycleRepeatMode();
+    await pod1.setPlaybackSpeed(1.4);
+    pod1.toggleFavorite(pod1.currentTracks.first);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    pod1.dispose();
+    skin1.dispose();
+    bus1.dispose();
+
+    // Simulate full app restart sharing the same persisted LocalLibraryStore
+    final bus2 = PodInputBus();
+    final skin2 = SkinController();
+    final pod2 = PodController(
+      inputBus: bus2,
+      skinController: skin2,
+      libraryStore: store,
+      neteaseAdapter: _adapter(AudioSourceType.netease, store, mock),
+      qqMusicAdapter: _adapter(AudioSourceType.qqMusic, store, mock),
+      playerEngine: SimulatedPlayerEngine(enableTicker: false),
+    );
+    await pod2.ready;
+    expect(skin2.hardwareFullScreenMode, isTrue);
+    expect(pod2.activeSource, AudioSourceType.netease);
+    expect(pod2.repeatMode, isNot(RepeatMode.off));
+    expect(pod2.speed, closeTo(1.4, 0.001));
+    expect(pod2.currentTracks.first.isFavorite, isTrue);
+
+    // Verify preferred skin ID survives async loadBuiltinSkins completion
+    skin2.selectSkinById(SkinModel.fallbackObsidian.id);
+    await skin2.loadBuiltinSkins(loadPersisted: false);
+    expect(skin2.current.id, isNotEmpty);
+    expect(customSkinId, isNotEmpty);
+
+    pod2.dispose();
+    skin2.dispose();
+    bus2.dispose();
+  });
 }

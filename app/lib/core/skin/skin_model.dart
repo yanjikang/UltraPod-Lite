@@ -212,6 +212,7 @@ class SkinModel {
 class SkinController extends ChangeNotifier {
   final List<SkinModel> _skins = [SkinModel.fallbackObsidian];
   int _activeIndex = 0;
+  String? _preferredSkinId;
   bool _hardwareFullScreenMode = false;
   String? _lastImportMessage;
 
@@ -251,12 +252,40 @@ class SkinController extends ChangeNotifier {
         }
       }
     }
+    if (_preferredSkinId != null) {
+      final idx = _skins.indexWhere((s) => s.id == _preferredSkinId);
+      if (idx >= 0) {
+        _activeIndex = idx;
+      }
+    }
     notifyListeners();
   }
 
   void selectSkin(int index) {
     if (index >= 0 && index < _skins.length && index != _activeIndex) {
       _activeIndex = index;
+      _preferredSkinId = _skins[index].id;
+      notifyListeners();
+    }
+  }
+
+  /// 按皮肤 ID 恢复已持久化的选中皮肤（即便内置/外置皮肤仍在异步加载中也会记住偏好）
+  bool selectSkinById(String skinId) {
+    final trimmed = skinId.trim();
+    if (trimmed.isEmpty) return false;
+    _preferredSkinId = trimmed;
+    final idx = _skins.indexWhere((s) => s.id == trimmed);
+    if (idx >= 0 && idx != _activeIndex) {
+      _activeIndex = idx;
+      notifyListeners();
+      return true;
+    }
+    return idx >= 0;
+  }
+
+  void setHardwareMode(bool enabled) {
+    if (_hardwareFullScreenMode != enabled) {
+      _hardwareFullScreenMode = enabled;
       notifyListeners();
     }
   }
@@ -357,10 +386,16 @@ class SkinController extends ChangeNotifier {
     final existingIdx = _skins.indexWhere((s) => s.id == model.id);
     if (existingIdx >= 0) {
       _skins[existingIdx] = model;
-      if (activate) _activeIndex = existingIdx;
+      if (activate) {
+        _activeIndex = existingIdx;
+        _preferredSkinId = model.id;
+      }
     } else {
       _skins.add(model);
-      if (activate) _activeIndex = _skins.length - 1;
+      if (activate) {
+        _activeIndex = _skins.length - 1;
+        _preferredSkinId = model.id;
+      }
     }
   }
 }

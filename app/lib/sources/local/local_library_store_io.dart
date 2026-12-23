@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../../core/models/audio_models.dart';
 import 'local_library_store.dart';
@@ -25,7 +26,7 @@ class SqliteLocalLibraryStore implements LocalLibraryStore {
       }
       return databaseFactoryFfi;
     }
-    return databaseFactory;
+    return sqflite.databaseFactory;
   }
 
   Future<void> _ensurePhase2Tables(Database db) async {
