@@ -35,6 +35,7 @@ impl InstallerPaths {
         fs::create_dir_all(&self.home)?;
         fs::create_dir_all(self.cache_dir())?;
         fs::create_dir_all(self.logs_dir())?;
+        fs::create_dir_all(self.isideload_storage_dir())?;
         Ok(())
     }
 
@@ -52,6 +53,10 @@ impl InstallerPaths {
 
     pub fn anisette_state_path(&self) -> PathBuf {
         self.home.join("anisette_v3.json")
+    }
+
+    pub fn isideload_storage_dir(&self) -> PathBuf {
+        self.home.join("isideload")
     }
 
     pub fn cache_dir(&self) -> PathBuf {

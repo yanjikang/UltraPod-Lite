@@ -6,15 +6,27 @@ pub mod ipa_source;
 pub mod keeper;
 pub mod progress;
 pub mod setup;
-pub mod sign;
 pub mod util;
 pub mod vault;
+
+use std::sync::Once;
+
+static ENGINE_INIT: Once = Once::new();
+
+/// Initializes the global `rustls` Ring crypto provider and `isideload` error hooks once per process.
+#[allow(deprecated)]
+pub fn init_engine() {
+    ENGINE_INIT.call_once(|| {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = isideload::init();
+    });
+}
 
 pub const APP_NAME: &str = "UltraPod Installer";
 pub const TARGET_APP_NAME: &str = "UltraPod-Lite";
 pub const ULTRAPOD_BUNDLE_ID: &str = "com.ultrapod.ultrapodLite";
 pub const SERVICE_NAME: &str = "com.ultrapod.installer";
-pub const DEFAULT_ANISETTE_URL: &str = "https://ani.sidestore.io";
+pub const DEFAULT_ANISETTE_URL: &str = "https://ani.iloader.app";
 pub const DEFAULT_GITHUB_REPO: &str = "yanjikang/UltraPod-Lite";
 pub const UNSIGNED_IPA_ASSET_NAME: &str = "UltraPod-Lite-unsigned.ipa";
 pub const UNSIGNED_IPA_SHA256_ASSET_NAME: &str = "UltraPod-Lite-unsigned.ipa.sha256";

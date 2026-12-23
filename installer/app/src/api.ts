@@ -114,10 +114,27 @@ export interface StatusSnapshot {
   busy: boolean;
 }
 
-export interface SignInResponse {
-  account: AccountMeta;
-  needs_2fa: boolean;
+export interface TrustedPhoneInfo {
+  id: number;
+  number_with_dial_code: string;
+  last_two_digits: string;
+  push_mode: string;
 }
+
+export interface TwoFactorPrompt {
+  last_error: string | null;
+  unknown: boolean;
+  sms: boolean;
+  numbers: TrustedPhoneInfo[];
+  selected_number_id: number | null;
+}
+
+export type TwoFactorReply =
+  | { action: "submit_code"; code: string }
+  | { action: "send_sms"; number_id: number }
+  | { action: "send_to_devices" }
+  | { action: "resend_code" }
+  | { action: "abort" };
 
 export const api = {
   getStatus: () => invoke<StatusSnapshot>("get_status"),
@@ -129,8 +146,9 @@ export const api = {
   discoverDevices: () => invoke<ConnectedDevice[]>("discover_devices"),
   removeTrackedDevice: (udid: string) => invoke<PhoneRecord[]>("remove_tracked_device", { udid }),
   signInAppleId: (appleId: string, password: string, savePassword: boolean) =>
-    invoke<SignInResponse>("sign_in_apple_id", { appleId, password, savePassword }),
-  submit2faCode: (code: string) => invoke<AccountMeta>("submit_2fa_code", { code }),
+    invoke<AccountMeta>("sign_in_apple_id", { appleId, password, savePassword }),
+  respond2fa: (reply: TwoFactorReply) => invoke<void>("respond_2fa", { reply }),
+  resetAnisette: () => invoke<boolean>("reset_anisette"),
   signOutAppleId: () => invoke<AccountMeta>("sign_out_apple_id"),
   installUltrapod: (
     udid: string,
@@ -152,6 +170,10 @@ export const api = {
     listen<KeeperDeviceResult[]>("keeper-result", (e) => cb(e.payload)),
   onAccountChanged: (cb: (meta: AccountMeta) => void): Promise<UnlistenFn> =>
     listen<AccountMeta>("account-changed", (e) => cb(e.payload)),
+  onTwoFactorRequired: (cb: (prompt: TwoFactorPrompt) => void): Promise<UnlistenFn> =>
+    listen<TwoFactorPrompt>("2fa-required", (e) => cb(e.payload)),
+  onTwoFactorCleared: (cb: () => void): Promise<UnlistenFn> =>
+    listen("2fa-cleared", () => cb()),
   onRenewRequested: (cb: () => void): Promise<UnlistenFn> =>
     listen("renew-requested", () => cb()),
 };

@@ -2,12 +2,12 @@ use chrono::Utc;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::sync::Arc;
-use ultrapod_installer_core::apple::anisette::fetch_anisette;
-use ultrapod_installer_core::apple::gsa::build_apple_http_client;
+use ultrapod_installer_core::apple::{check_anisette_v3, reset_anisette_state};
 use ultrapod_installer_core::config::{
     validate_anisette_url, validate_github_repo, InstallerConfig, InstallerPaths,
 };
 use ultrapod_installer_core::device::discover_devices;
+use ultrapod_installer_core::init_engine;
 use ultrapod_installer_core::ipa_source::{fetch_latest_github_release, inspect_ipa};
 use ultrapod_installer_core::keeper::PhonesStore;
 use ultrapod_installer_core::progress::ProgressEvent;
@@ -93,12 +93,13 @@ enum DeviceAction {
 #[derive(Subcommand)]
 enum AccountAction {
     Status,
-    Verify2fa { code: String },
+    ResetAnisette,
     Logout,
 }
 
 #[tokio::main]
 async fn main() {
+    init_engine();
     if let Err(err) = run().await {
         eprintln!("Error: {err}");
         std::process::exit(1);
@@ -196,13 +197,13 @@ async fn run() -> ultrapod_installer_core::error::Result<()> {
                     let meta = store.load_meta()?;
                     println!("{}", serde_json::to_string_pretty(&meta)?);
                 }
-                AccountAction::Verify2fa { code } => {
-                    let orchestrator = SetupOrchestrator::new(paths);
-                    let meta = orchestrator.complete_two_factor(&code).await?;
-                    println!("{}", serde_json::to_string_pretty(&meta)?);
+                AccountAction::ResetAnisette => {
+                    let deleted = reset_anisette_state(&paths)?;
+                    println!("Anisette state reset (deleted={deleted})");
                 }
                 AccountAction::Logout => {
-                    let meta = store.clear()?;
+                    let orchestrator = SetupOrchestrator::new(paths);
+                    let meta = orchestrator.sign_out().await?;
                     println!("Cleared saved credentials (revision={})", meta.revision);
                 }
             }
@@ -254,15 +255,8 @@ async fn run() -> ultrapod_installer_core::error::Result<()> {
         }
         Commands::CheckAnisette => {
             let cfg = InstallerConfig::load(&paths)?;
-            let client = build_apple_http_client()?;
-            let data = fetch_anisette(&client, &cfg.anisette_url, &paths).await?;
-            println!(
-                "Anisette v3 OK: device_id={} rinfo={} otp_len={} mid_len={}",
-                data.device_id,
-                data.routing_info,
-                data.one_time_password.len(),
-                data.machine_id.len()
-            );
+            let summary = check_anisette_v3(&cfg.anisette_url, &paths).await?;
+            println!("{summary}");
         }
     }
 

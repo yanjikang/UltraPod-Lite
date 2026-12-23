@@ -6,9 +6,10 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
-use ultrapod_installer_core::apple::gsa::build_apple_http_client;
+use ultrapod_installer_core::apple::{reset_anisette_state as core_reset_anisette, TwoFactorReply};
 use ultrapod_installer_core::config::{InstallerConfig, InstallerPaths};
 use ultrapod_installer_core::device::{discover_devices as core_discover_devices, ConnectedDevice};
+use ultrapod_installer_core::init_engine;
 use ultrapod_installer_core::ipa_source::{
     cache_ultrapod_ipa, download_release_ipa, fetch_latest_github_release, inspect_ultrapod_ipa,
     resolve_ready_ultrapod_ipa, IpaMetadata, ReleaseInfo, ResolvedIpa,
@@ -51,12 +52,6 @@ fn bundled_ipa_search_dirs(app: &AppHandle) -> Vec<PathBuf> {
         dirs.push(cwd.join("app").join("build").join("ios").join("ipa"));
     }
     dirs
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct SignInResponse {
-    account: AccountMeta,
-    needs_2fa: bool,
 }
 
 fn emit_progress_sink(app: AppHandle) -> ProgressSink {
@@ -202,32 +197,34 @@ async fn sign_in_apple_id(
     apple_id: String,
     password: String,
     save_password: bool,
-) -> Result<SignInResponse, String> {
-    let (account, pending) = state
+) -> Result<AccountMeta, String> {
+    let app_for_2fa = app.clone();
+    let res = state
         .orchestrator
-        .sign_in_apple_id(&apple_id, &password, save_password)
-        .await
-        .map_err(|e| e.to_string())?;
+        .sign_in_apple_id(&apple_id, &password, save_password, move |prompt| {
+            let _ = app_for_2fa.emit("2fa-required", &prompt);
+        })
+        .await;
+    let _ = app.emit("2fa-cleared", ());
+    let account = res.map_err(|e| e.to_string())?;
     let _ = app.emit("account-changed", &account);
-    Ok(SignInResponse {
-        account,
-        needs_2fa: pending.is_some(),
-    })
+    Ok(account)
 }
 
 #[tauri::command]
-async fn submit_2fa_code(
-    app: AppHandle,
+async fn respond_2fa(
     state: State<'_, AppState>,
-    code: String,
-) -> Result<AccountMeta, String> {
-    let account = state
+    reply: TwoFactorReply,
+) -> Result<(), String> {
+    state
         .orchestrator
-        .complete_two_factor(&code)
-        .await
-        .map_err(|e| e.to_string())?;
-    let _ = app.emit("account-changed", &account);
-    Ok(account)
+        .respond_two_factor(reply)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn reset_anisette(state: State<'_, AppState>) -> Result<bool, String> {
+    core_reset_anisette(state.orchestrator.paths()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -235,8 +232,12 @@ async fn sign_out_apple_id(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AccountMeta, String> {
-    let store = AccountStore::new(state.orchestrator.paths().clone(), KeyringVault);
-    let account = store.clear().map_err(|e| e.to_string())?;
+    let account = state
+        .orchestrator
+        .sign_out()
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("2fa-cleared", ());
     let _ = app.emit("account-changed", &account);
     Ok(account)
 }
@@ -352,6 +353,7 @@ fn spawn_background_daemons(app: AppHandle, orchestrator: Arc<SetupOrchestrator>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    init_engine();
     let paths = InstallerPaths::resolve();
     let _ = paths.ensure_dirs();
     let orchestrator = Arc::new(SetupOrchestrator::new(paths));
@@ -361,7 +363,7 @@ pub fn run() {
         .plugin(tauri_plugin_log::Builder::new().build())
         .manage(AppState {
             orchestrator: Arc::clone(&orchestrator),
-            http: build_apple_http_client().unwrap_or_else(|_| reqwest::Client::new()),
+            http: reqwest::Client::new(),
         })
         .setup(move |app| {
             let open_item = MenuItem::with_id(app, "open", "打开 UltraPod Installer", true, None::<&str>)?;
@@ -417,7 +419,8 @@ pub fn run() {
             discover_devices,
             remove_tracked_device,
             sign_in_apple_id,
-            submit_2fa_code,
+            respond_2fa,
+            reset_anisette,
             sign_out_apple_id,
             install_ultrapod,
             renew_now,

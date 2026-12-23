@@ -100,7 +100,7 @@ pub async fn discover_devices() -> Result<Vec<ConnectedDevice>> {
     Ok(out)
 }
 
-async fn resolve_provider(udid: &str) -> Result<UsbmuxdProvider> {
+pub async fn resolve_provider(udid: &str) -> Result<UsbmuxdProvider> {
     let addr = UsbmuxdAddr::from_env_var().unwrap_or_default();
     let mut mux = UsbmuxdConnection::default()
         .await

@@ -1,28 +1,30 @@
-use crate::apple::anisette::fetch_anisette;
-use crate::apple::gsa::{
-    build_apple_http_client, login_apple_id, submit_two_factor_code, AppleSession, LoginOutcome,
-    PendingTwoFactor,
-};
-use crate::apple::portal::{
-    generate_development_csr, team_scoped_bundle_id, DeveloperPortalClient,
+use crate::apple::{
+    authenticate_apple_id, format_isideload_error, make_fs_storage, team_scoped_bundle_id,
+    TwoFactorPrompt, TwoFactorReply,
 };
 use crate::config::{InstallerConfig, InstallerPaths};
-use crate::device::{discover_devices, enable_wifi_sync, install_signed_ipa, lookup_installed_app};
+use crate::device::{discover_devices, enable_wifi_sync, lookup_installed_app, resolve_provider};
 use crate::error::{InstallerError, Result};
+use crate::init_engine;
 use crate::ipa_source::{cache_ultrapod_ipa, inspect_ultrapod_ipa, resolve_ready_ultrapod_ipa};
 use crate::keeper::{
     default_profile_expiry, evaluate_renewal, PhoneRecord, PhonesStore, RenewalDecision,
     RenewalGuardContext,
 };
 use crate::progress::{ProgressEvent, ProgressSink, ProgressStage};
-use crate::sign::{resign_ipa, SigningIdentity, SigningRequest};
 use crate::util::sha256_hex;
 use crate::vault::{AccountMeta, AccountStore, KeyringVault};
-use chrono::Utc;
+use chrono::{DateTime, Duration, Utc};
+use isideload::dev::developer_session::DeveloperSession;
+use isideload::dev::teams::TeamsApi;
+use isideload::sideload::builder::{ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior};
+use isideload::sideload::{SideloaderBuilder, TeamSelection};
+use isideload::util::callbacks::{ExtensionsBehaviorCallbackBox, MaxCertsCallbackBox};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use tokio::sync::{oneshot, Mutex as AsyncMutex};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstallOptions {
@@ -41,14 +43,25 @@ pub struct KeeperDeviceResult {
     pub error: Option<String>,
 }
 
-/// High-level single-flight orchestrator shared by the CLI and Tauri 2 desktop shell.
+struct ActiveAppleSession {
+    apple_id: String,
+    dev_session: DeveloperSession,
+    created_at: DateTime<Utc>,
+}
+
+impl ActiveAppleSession {
+    fn is_expired(&self, now: DateTime<Utc>) -> bool {
+        now >= self.created_at + Duration::hours(6)
+    }
+}
+
+/// High-level single-flight orchestrator shared by the CLI and Tauri 2 desktop shell,
+/// backed by the MIT-licensed `isideload` engine.
 pub struct SetupOrchestrator {
     paths: InstallerPaths,
-    http: reqwest::Client,
     busy: Arc<AtomicBool>,
-    /// In-memory only credentials retained while waiting for 6-digit 2FA completion,
-    /// so post-2FA re-login works even when `save_password` is false.
-    pending_login: Mutex<Option<(String, String, bool)>>,
+    active_session: AsyncMutex<Option<ActiveAppleSession>>,
+    pending_2fa_tx: Arc<Mutex<Option<oneshot::Sender<TwoFactorReply>>>>,
 }
 
 struct BusyGuard(Arc<AtomicBool>);
@@ -61,12 +74,12 @@ impl Drop for BusyGuard {
 
 impl SetupOrchestrator {
     pub fn new(paths: InstallerPaths) -> Self {
-        let http = build_apple_http_client().unwrap_or_else(|_| reqwest::Client::new());
+        init_engine();
         Self {
             paths,
-            http,
             busy: Arc::new(AtomicBool::new(false)),
-            pending_login: Mutex::new(None),
+            active_session: AsyncMutex::new(None),
+            pending_2fa_tx: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -89,115 +102,173 @@ impl SetupOrchestrator {
         Ok(BusyGuard(Arc::clone(&self.busy)))
     }
 
-    pub async fn sign_in_apple_id(
+    /// Interactive Apple ID sign-in backed by `isideload`.
+    /// When Apple requests 2FA (trusted device or SMS), `on_2fa_prompt` is called with
+    /// the prompt details and this method awaits `respond_two_factor(...)` from the UI/caller.
+    pub async fn sign_in_apple_id<F>(
         &self,
         apple_id: &str,
         password: &str,
         save_password: bool,
-    ) -> Result<(AccountMeta, Option<PendingTwoFactor>)> {
+        on_2fa_prompt: F,
+    ) -> Result<AccountMeta>
+    where
+        F: Fn(TwoFactorPrompt) + Send + Sync + 'static,
+    {
         let cfg = InstallerConfig::load(&self.paths)?;
         let store = AccountStore::new(self.paths.clone(), KeyringVault);
-        let outcome =
-            login_apple_id(&self.http, &cfg.anisette_url, &self.paths, apple_id, password).await?;
+        let on_2fa_prompt = Arc::new(on_2fa_prompt);
+        let tx_slot = Arc::clone(&self.pending_2fa_tx);
 
-        match outcome {
-            LoginOutcome::TwoFactorRequired(pending) => {
-                if let Ok(mut slot) = self.pending_login.lock() {
-                    *slot = Some((apple_id.to_string(), password.to_string(), save_password));
+        let (dev_session, team) = authenticate_apple_id(
+            apple_id,
+            password,
+            &cfg.anisette_url,
+            &self.paths,
+            move |prompt| {
+                let notify = Arc::clone(&on_2fa_prompt);
+                let tx_slot = Arc::clone(&tx_slot);
+                async move {
+                    let (tx, rx) = oneshot::channel::<TwoFactorReply>();
+                    if let Ok(mut guard) = tx_slot.lock() {
+                        *guard = Some(tx);
+                    }
+                    notify(prompt);
+                    match tokio::time::timeout(std::time::Duration::from_secs(180), rx).await {
+                        Ok(Ok(reply)) => Ok(reply),
+                        Ok(Err(_)) => Ok(TwoFactorReply::Abort),
+                        Err(_) => {
+                            if let Ok(mut guard) = tx_slot.lock() {
+                                *guard = None;
+                            }
+                            Err(InstallerError::Auth(
+                                "等待双重认证验证码超时（180 秒），请重新登录。".into(),
+                            ))
+                        }
+                    }
                 }
-                let pending_json = serde_json::to_string(&pending)?;
-                let meta = store.save_credentials(
-                    apple_id,
-                    if save_password { Some(password) } else { None },
-                    Some(&pending_json),
-                    None,
-                    None,
-                    true,
-                    true,
-                )?;
-                Ok((meta, Some(pending)))
-            }
-            LoginOutcome::Authenticated(session) => {
-                if let Ok(mut slot) = self.pending_login.lock() {
-                    *slot = None;
-                }
-                let anisette = fetch_anisette(&self.http, &cfg.anisette_url, &self.paths).await?;
-                let portal = DeveloperPortalClient::new(&self.http, &session, &anisette);
-                let teams = portal.list_teams().await.unwrap_or_default();
-                let team = teams.into_iter().next();
-                let sess_json = serde_json::to_string(&session)?;
-                let meta = store.save_credentials(
-                    apple_id,
-                    if save_password { Some(password) } else { None },
-                    Some(&sess_json),
-                    team.as_ref().map(|t| t.team_id.clone()),
-                    team.as_ref().map(|t| t.name.clone()),
-                    team.as_ref().map(|t| t.is_free).unwrap_or(true),
-                    false,
-                )?;
-                Ok((meta, None))
-            }
+            },
+        )
+        .await?;
+
+        if let Ok(mut guard) = self.pending_2fa_tx.lock() {
+            *guard = None;
         }
-    }
 
-    pub async fn complete_two_factor(&self, code: &str) -> Result<AccountMeta> {
-        let store = AccountStore::new(self.paths.clone(), KeyringVault);
-        let pending_raw = store
-            .load_session_json()?
-            .ok_or_else(|| InstallerError::Auth("no pending 2FA session found".into()))?;
-        let pending: PendingTwoFactor = serde_json::from_str(&pending_raw)?;
-        submit_two_factor_code(&self.http, &self.paths, &pending, code).await?;
+        let email_lower = apple_id.trim().to_lowercase();
+        {
+            let mut active = self.active_session.lock().await;
+            *active = Some(ActiveAppleSession {
+                apple_id: email_lower.clone(),
+                dev_session,
+                created_at: Utc::now(),
+            });
+        }
 
-        // Re-authenticate to obtain full Xcode app token (`com.apple.gs.xcode.auth`).
-        let mem = self.pending_login.lock().ok().and_then(|g| g.clone());
-        let (apple_id, password, save_password) = if let Some(creds) = mem {
-            creds
-        } else {
-            let apple_id = store
-                .load_apple_id()?
-                .ok_or_else(|| InstallerError::Auth("Apple ID missing after 2FA".into()))?;
-            let password = store.load_password()?.ok_or_else(|| {
-                InstallerError::Auth("请重新输入 Apple ID 密码以完成双重认证后的登录".into())
-            })?;
-            (apple_id, password, true)
-        };
-        let (meta, _) = self
-            .sign_in_apple_id(&apple_id, &password, save_password)
-            .await?;
+        let meta = store.save_credentials(
+            &email_lower,
+            if save_password { Some(password) } else { None },
+            None,
+            team.as_ref().map(|t| t.team_id.clone()),
+            team.as_ref().map(|t| t.name.clone()),
+            team.as_ref().map(|t| t.is_free).unwrap_or(true),
+            false,
+        )?;
         Ok(meta)
     }
 
-    async fn load_or_refresh_session(&self) -> Result<(AppleSession, AccountMeta)> {
+    /// Delivers the user's 2FA response (6-digit code, SMS switch, resend, or abort)
+    /// to an in-flight `sign_in_apple_id` call.
+    pub fn respond_two_factor(&self, reply: TwoFactorReply) -> Result<()> {
+        let sender = self
+            .pending_2fa_tx
+            .lock()
+            .map_err(|_| InstallerError::Auth("2FA channel lock poisoned".into()))?
+            .take();
+        let Some(tx) = sender else {
+            return Err(InstallerError::Auth(
+                "当前没有等待输入的双重认证会话，请重新点击登录。".into(),
+            ));
+        };
+        tx.send(reply)
+            .map_err(|_| InstallerError::Auth("双重认证会话已结束，请重新登录。".into()))?;
+        Ok(())
+    }
+
+    pub async fn sign_out(&self) -> Result<AccountMeta> {
+        if let Ok(mut guard) = self.pending_2fa_tx.lock() {
+            if let Some(tx) = guard.take() {
+                let _ = tx.send(TwoFactorReply::Abort);
+            }
+        }
+        {
+            let mut active = self.active_session.lock().await;
+            *active = None;
+        }
+        AccountStore::new(self.paths.clone(), KeyringVault).clear()
+    }
+
+    /// Obtains an active `DeveloperSession` from memory or silently re-authenticates via keyring
+    /// (for unattended background 7-day renewals; aborts cleanly with `TwoFactorRequired` if Apple asks for 2FA).
+    async fn load_or_refresh_session(&self) -> Result<(String, DeveloperSession, AccountMeta)> {
         let store = AccountStore::new(self.paths.clone(), KeyringVault);
         let meta = store.load_meta()?;
         if meta.pending_2fa {
             return Err(InstallerError::TwoFactorRequired);
         }
-        if let Some(raw) = store.load_session_json()? {
-            if let Ok(session) = serde_json::from_str::<AppleSession>(&raw) {
-                if !session.is_expired(Utc::now()) {
-                    return Ok((session, meta));
+
+        {
+            let active = self.active_session.lock().await;
+            if let Some(sess) = active.as_ref() {
+                if !sess.is_expired(Utc::now()) {
+                    return Ok((sess.apple_id.clone(), sess.dev_session.clone(), meta));
                 }
             }
         }
+
         let apple_id = store
             .load_apple_id()?
-            .ok_or_else(|| InstallerError::Auth("Not signed in to Apple ID".into()))?;
+            .ok_or_else(|| InstallerError::Auth("尚未登录 Apple ID".into()))?;
         let password = store.load_password()?.ok_or_else(|| {
-            InstallerError::Auth("Apple ID session expired and password is not saved".into())
+            InstallerError::Auth(
+                "Apple ID 会话已过期且未保存密码，请在「Apple ID」页面重新登录。".into(),
+            )
         })?;
-        let (new_meta, pending) = self.sign_in_apple_id(&apple_id, &password, true).await?;
-        if pending.is_some() {
-            return Err(InstallerError::TwoFactorRequired);
+        let cfg = InstallerConfig::load(&self.paths)?;
+
+        let (dev_session, team) = authenticate_apple_id(
+            &apple_id,
+            &password,
+            &cfg.anisette_url,
+            &self.paths,
+            |_prompt| async { Ok(TwoFactorReply::Abort) },
+        )
+        .await?;
+
+        let email_lower = apple_id.trim().to_lowercase();
+        {
+            let mut active = self.active_session.lock().await;
+            *active = Some(ActiveAppleSession {
+                apple_id: email_lower.clone(),
+                dev_session: dev_session.clone(),
+                created_at: Utc::now(),
+            });
         }
-        let raw = store
-            .load_session_json()?
-            .ok_or_else(|| InstallerError::Auth("failed to reload refreshed session".into()))?;
-        let session: AppleSession = serde_json::from_str(&raw)?;
-        Ok((session, new_meta))
+
+        let updated_meta = store.save_credentials(
+            &email_lower,
+            Some(&password),
+            None,
+            team.as_ref().map(|t| t.team_id.clone()).or(meta.team_id),
+            team.as_ref().map(|t| t.name.clone()).or(meta.team_name),
+            team.as_ref().map(|t| t.is_free).unwrap_or(meta.team_is_free),
+            false,
+        )?;
+
+        Ok((email_lower, dev_session, updated_meta))
     }
 
-    /// Full install or renewal pipeline for a single device.
+    /// Full install or renewal pipeline for a single device, powered by `isideload::Sideloader`.
     pub async fn install_to_device(
         &self,
         opts: &InstallOptions,
@@ -205,72 +276,44 @@ impl SetupOrchestrator {
         progress: &ProgressSink,
     ) -> Result<PhoneRecord> {
         let _guard = self.acquire_lock()?;
-        let cfg = InstallerConfig::load(&self.paths)?;
         let ipa_meta = inspect_ultrapod_ipa(&opts.ipa_path)?;
         let _ = cache_ultrapod_ipa(&self.paths, &opts.ipa_path);
 
         progress(ProgressEvent::new(
             ProgressStage::Authenticating,
             1,
-            5,
+            4,
             10,
-            "Refreshing Apple ID session & Anisette headers...",
+            "正在校验 Apple ID 会话与 Anisette 身份…",
         ));
-        let (session, account_meta) = self.load_or_refresh_session().await?;
-        let anisette = fetch_anisette(&self.http, &cfg.anisette_url, &self.paths).await?;
-        let portal = DeveloperPortalClient::new(&self.http, &session, &anisette);
+        let (apple_id, mut dev_session, account_meta) = self.load_or_refresh_session().await?;
 
-        let teams = portal.list_teams().await?;
-        let team = teams
-            .into_iter()
-            .next()
-            .ok_or_else(|| InstallerError::Auth("No Apple Developer team available for this account".into()))?;
+        let teams = dev_session
+            .list_teams()
+            .await
+            .map_err(|e| format_isideload_error(&e))?;
+        let team = teams.into_iter().next().ok_or_else(|| {
+            InstallerError::Auth("该 Apple ID 未找到可用的开发者团队 (Team)".into())
+        })?;
+        let team_type = team.r#type.as_deref().unwrap_or("");
+        let team_is_free = !team_type.to_ascii_lowercase().contains("company")
+            && !team_type.to_ascii_lowercase().contains("enterprise");
+        let target_bundle_id = team_scoped_bundle_id(&ipa_meta.bundle_id, &team.team_id);
 
         progress(ProgressEvent::new(
             ProgressStage::Provisioning,
             2,
-            5,
-            28,
-            "Registering device & provisioning profile...",
+            4,
+            20,
+            "正在核验已连接的 iPhone 设备…",
         ));
         let devices = discover_devices().await?;
         let dev = devices
             .into_iter()
             .find(|d| d.udid == opts.udid)
-            .ok_or_else(|| InstallerError::Device(format!("Device {} is not connected", opts.udid)))?;
-
-        portal
-            .register_device(&team.team_id, &dev.udid, &dev.name)
-            .await?;
-
-        let existing_certs = portal.list_development_certificates(&team.team_id).await?;
-        if !existing_certs.is_empty() && !opts.approve_certificate_replacement {
-            // Free teams allow only 1-2 active development certificates; require explicit approval before revoking.
-            return Err(InstallerError::CertificateReplacementRequired);
-        }
-        if opts.approve_certificate_replacement {
-            for cert in &existing_certs {
-                portal
-                    .revoke_development_certificate(&team.team_id, &cert.serial_number, true)
-                    .await?;
-            }
-        }
-
-        let csr = generate_development_csr("UltraPod Installer")?;
-        portal
-            .submit_development_csr(&team.team_id, &csr.csr_pem, "UltraPod-Installer")
-            .await?;
-        let certs_after = portal.list_development_certificates(&team.team_id).await?;
-        let active_cert = certs_after
-            .into_iter()
-            .find(|c| !c.cert_der.is_empty())
             .ok_or_else(|| {
-                InstallerError::Signing(
-                    "Apple portal did not return certificate content after CSR submission".into(),
-                )
+                InstallerError::Device(format!("设备 {} 未连接，请检查数据线或 Wi-Fi", opts.udid))
             })?;
-
-        let target_bundle_id = team_scoped_bundle_id(&ipa_meta.bundle_id, &team.team_id);
 
         if is_renewal {
             // Safety rule: renewal must match the installed bundle identity; never uninstall to bypass.
@@ -294,40 +337,73 @@ impl SetupOrchestrator {
             }
         }
 
-        let app_id = portal
-            .ensure_app_id(&team.team_id, &target_bundle_id, &ipa_meta.display_name)
-            .await?;
-        let profile = portal
-            .download_provisioning_profile(&team.team_id, &app_id.app_id_id)
-            .await?;
+        let provider = resolve_provider(&dev.udid).await?;
+        let storage = make_fs_storage(&self.paths)?;
 
-        let signed_ipa_path = self
-            .paths
-            .cache_dir()
-            .join(format!("signed-{}-{}.ipa", dev.udid, Utc::now().timestamp()));
+        let max_certs_behavior = if opts.approve_certificate_replacement {
+            MaxCertsBehavior::Revoke
+        } else {
+            MaxCertsBehavior::Error
+        };
 
-        let report = resign_ipa(
-            &SigningRequest {
-                input_ipa: opts.ipa_path.clone(),
-                output_ipa: signed_ipa_path.clone(),
-                target_bundle_id: target_bundle_id.clone(),
-                identity: SigningIdentity {
-                    private_key_pkcs8_der: csr.private_key_pkcs8_der,
-                    certificate_der: active_cert.cert_der,
-                    team_id: team.team_id.clone(),
-                    provisioning_profile: profile.raw_bytes,
-                },
-            },
-            progress,
-        )?;
+        let mut sideloader =
+            SideloaderBuilder::<MaxCertsCallbackBox, ExtensionsBehaviorCallbackBox>::new(
+                dev_session,
+                apple_id,
+            )
+            .machine_name("UltraPod-Installer".to_string())
+            .storage(storage)
+            .team_selection(TeamSelection::First)
+            .extensions_behavior(ExtensionsBehaviorSelection::Fixed(
+                ExtensionsBehavior::ReuseMain,
+            ))
+            .max_certs_behavior(max_certs_behavior)
+            .build();
 
-        install_signed_ipa(&dev.udid, &report.output_ipa, is_renewal, progress).await?;
+        progress(ProgressEvent::new(
+            ProgressStage::Signing,
+            3,
+            4,
+            30,
+            "正在签发个人证书、重签 UltraPod-Lite 并推送至 iPhone…",
+        ));
+
+        let sink = Arc::clone(progress);
+        let progress_cb = move |frac: f32| {
+            let sink = Arc::clone(&sink);
+            async move {
+                let pct = (30.0 + frac.clamp(0.0, 1.0) * 65.0).round() as u8;
+                let (stage, msg) = if frac < 0.55 {
+                    (ProgressStage::Signing, "正在签名 UltraPod-Lite 安装包…")
+                } else {
+                    (ProgressStage::Installing, "正在上传并安装到 iPhone…")
+                };
+                sink(ProgressEvent::new(stage, 3, 4, pct, msg));
+            }
+        };
+
+        sideloader
+            .install_app(
+                &provider,
+                opts.ipa_path.clone(),
+                false,
+                Some(progress_cb),
+                None,
+            )
+            .await
+            .map_err(|e| format_isideload_error(&e))?;
 
         if opts.enable_wifi_renewal && dev.connection_type == "usb" {
             let _ = enable_wifi_sync(&dev.udid).await;
         }
 
-        let _ = std::fs::remove_file(&signed_ipa_path);
+        progress(ProgressEvent::new(
+            ProgressStage::Completed,
+            4,
+            4,
+            100,
+            "UltraPod-Lite 安装成功！",
+        ));
 
         let now = Utc::now();
         let apple_id_hash = account_meta
@@ -342,13 +418,9 @@ impl SetupOrchestrator {
             app_name: ipa_meta.display_name,
             app_version: ipa_meta.short_version,
             apple_id_hash,
-            team_is_free: team.is_free,
+            team_is_free,
             signed_at: now,
-            profile_expires_at: if report.profile_expires_at > now {
-                report.profile_expires_at
-            } else {
-                default_profile_expiry(now, team.is_free)
-            },
+            profile_expires_at: default_profile_expiry(now, team_is_free),
             wifi_address: dev.wifi_address,
             last_renewed_at: if is_renewal { Some(now) } else { None },
             last_attempt_at: Some(now),

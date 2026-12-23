@@ -8,6 +8,7 @@ import {
   type ProgressEvent,
   type ResolvedIpa,
   type StatusSnapshot,
+  type TwoFactorPrompt,
 } from "./api";
 
 type Tab = "install" | "devices" | "account";
@@ -50,6 +51,8 @@ export function App() {
   const [password, setPassword] = useState("");
   const [savePassword, setSavePassword] = useState(true);
   const [twoFaCode, setTwoFaCode] = useState("");
+  const [twoFaPrompt, setTwoFaPrompt] = useState<TwoFactorPrompt | null>(null);
+  const [twoFaSending, setTwoFaSending] = useState(false);
 
   // Settings form state
   const [anisetteUrl, setAnisetteUrl] = useState("");
@@ -94,6 +97,21 @@ export function App() {
       }),
       api.onAccountChanged(() => {
         void refreshStatus();
+      }),
+      api.onTwoFactorRequired((prompt) => {
+        setTwoFaPrompt(prompt);
+        setTwoFaCode("");
+        setTwoFaSending(false);
+        setTab("account");
+        setInfo(
+          prompt.sms
+            ? "Apple 已发送短信双重认证验证码，请输入下方 6 位数字。"
+            : "Apple 已向你的受信任设备推送 6 位验证码，请在下方输入。"
+        );
+      }),
+      api.onTwoFactorCleared(() => {
+        setTwoFaPrompt(null);
+        setTwoFaSending(false);
       }),
       api.onRenewRequested(() => {
         setTab("devices");
@@ -201,36 +219,59 @@ export function App() {
   const handleSignIn = async () => {
     setError(null);
     setInfo(null);
+    setTwoFaPrompt(null);
     setWorking(true);
     try {
-      const resp = await api.signInAppleId(appleId, password, savePassword);
+      await api.signInAppleId(appleId, password, savePassword);
       setPassword("");
-      if (resp.needs_2fa) {
-        setInfo("Apple 已发送 6 位双重认证验证码，请在下方输入完成登录。");
-      } else {
-        setInfo("Apple ID 登录成功，可以回到主页一键安装 UltraPod-Lite。");
-      }
+      setTwoFaPrompt(null);
+      setInfo("Apple ID 登录成功，可以回到主页一键安装 UltraPod-Lite。");
       await refreshStatus();
     } catch (e) {
       setError(String(e));
     } finally {
       setWorking(false);
+      setTwoFaSending(false);
     }
   };
 
   const handleVerify2fa = async () => {
     setError(null);
-    setInfo(null);
-    setWorking(true);
+    setTwoFaSending(true);
     try {
-      await api.submit2faCode(twoFaCode);
+      await api.respond2fa({ action: "submit_code", code: twoFaCode.trim() });
       setTwoFaCode("");
-      setInfo("双重认证完成，已建立有效会话。");
-      await refreshStatus();
     } catch (e) {
       setError(String(e));
-    } finally {
-      setWorking(false);
+      setTwoFaSending(false);
+    }
+  };
+
+  const handle2faAction = async (
+    reply:
+      | { action: "send_sms"; number_id: number }
+      | { action: "send_to_devices" }
+      | { action: "resend_code" }
+      | { action: "abort" }
+  ) => {
+    setError(null);
+    setTwoFaSending(true);
+    try {
+      await api.respond2fa(reply);
+    } catch (e) {
+      setError(String(e));
+      setTwoFaSending(false);
+    }
+  };
+
+  const handleResetAnisette = async () => {
+    setError(null);
+    setInfo(null);
+    try {
+      await api.resetAnisette();
+      setInfo("已重置本机 Anisette v3 设备指纹，下次登录将自动签发全新设备身份。");
+    } catch (e) {
+      setError(String(e));
     }
   };
 
@@ -588,7 +629,7 @@ export function App() {
                     type="text"
                     value={anisetteUrl}
                     onChange={(e) => setAnisetteUrl(e.target.value)}
-                    placeholder="https://ani.sidestore.io"
+                    placeholder="https://ani.iloader.app"
                   />
                 </div>
               </div>
@@ -603,6 +644,9 @@ export function App() {
               <div className="row">
                 <button className="btn" onClick={handleSaveConfig} disabled={working}>
                   保存配置
+                </button>
+                <button className="btn" onClick={handleResetAnisette} disabled={working}>
+                  重置 Anisette 设备身份
                 </button>
               </div>
             </div>
@@ -693,26 +737,74 @@ export function App() {
               </div>
             </div>
 
-            {account?.pending_2fa && (
+            {twoFaPrompt && (
               <div className="card">
-                <h3 className="card-title">输入 6 位双重认证（2FA）验证码</h3>
-                <div className="row">
-                  <div className="field">
-                    <label>受信任设备收到的 6 位数字</label>
-                    <input
-                      type="text"
-                      value={twoFaCode}
-                      onChange={(e) => setTwoFaCode(e.target.value)}
-                      placeholder="123456"
-                      maxLength={6}
-                    />
+                <h3 className="card-title">
+                  {twoFaPrompt.sms ? "输入短信 6 位双重认证验证码" : "输入受信任设备 6 位双重认证验证码"}
+                </h3>
+                {twoFaPrompt.last_error && <div className="error-banner">{twoFaPrompt.last_error}</div>}
+                {!twoFaPrompt.unknown && (
+                  <div className="row">
+                    <div className="field">
+                      <label>
+                        {twoFaPrompt.sms
+                          ? "手机短信收到的 6 位数字"
+                          : "iPhone / Mac 弹窗显示的 6 位数字"}
+                      </label>
+                      <input
+                        type="text"
+                        value={twoFaCode}
+                        onChange={(e) => setTwoFaCode(e.target.value)}
+                        placeholder="123456"
+                        maxLength={6}
+                      />
+                    </div>
+                    <button
+                      className="btn btn-primary"
+                      onClick={handleVerify2fa}
+                      disabled={twoFaSending || twoFaCode.trim().length !== 6}
+                    >
+                      {twoFaSending ? "校验中…" : "提交验证码"}
+                    </button>
                   </div>
+                )}
+                <div className="row">
+                  {!twoFaPrompt.unknown && (
+                    <button
+                      className="btn"
+                      onClick={() => void handle2faAction({ action: "resend_code" })}
+                      disabled={twoFaSending}
+                    >
+                      重新发送验证码
+                    </button>
+                  )}
+                  {(twoFaPrompt.sms || twoFaPrompt.unknown) && (
+                    <button
+                      className="btn"
+                      onClick={() => void handle2faAction({ action: "send_to_devices" })}
+                      disabled={twoFaSending}
+                    >
+                      改用受信任设备弹窗
+                    </button>
+                  )}
+                  {twoFaPrompt.numbers
+                    .filter((n) => n.id !== twoFaPrompt.selected_number_id)
+                    .map((n) => (
+                      <button
+                        key={n.id}
+                        className="btn"
+                        onClick={() => void handle2faAction({ action: "send_sms", number_id: n.id })}
+                        disabled={twoFaSending}
+                      >
+                        改用短信验证码（{n.number_with_dial_code}）
+                      </button>
+                    ))}
                   <button
-                    className="btn btn-primary"
-                    onClick={handleVerify2fa}
-                    disabled={working || twoFaCode.trim().length !== 6}
+                    className="btn btn-danger"
+                    onClick={() => void handle2faAction({ action: "abort" })}
+                    disabled={twoFaSending}
                   >
-                    提交验证码
+                    取消登录
                   </button>
                 </div>
               </div>

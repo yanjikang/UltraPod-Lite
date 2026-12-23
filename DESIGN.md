@@ -108,19 +108,19 @@
 
 ### 2.3 iOS 桌面自签安装器（`installer/`，方案 B）
 
-> **决策留痕**：负责人于 `2026-12-22 14:29` 裁决采用**方案 B**（参考 Poki Setup 分层思路，从零自研极简 Tauri 2 + Rust 专属 iOS 安装器，保持许可证完全自主、不引入 AGPL-3.0 依赖），批准下方依赖清单及可配置远程 Anisette v3 + 本地/GitHub Releases 双 `.ipa` 来源策略，并确认本机安装 `rustup` + MSVC Build Tools 后执行本地编译测试。
+> **决策留痕**：负责人于 `2026-12-22 14:29` 裁决采用**方案 B**（参考 Poki Setup 分层思路，自研极简 Tauri 2 + Rust 专属 iOS 安装器，保持许可证完全自主、不引入 AGPL-3.0 依赖），批准下方依赖清单及可配置远程 Anisette v3 + 本地/GitHub Releases 双 `.ipa` 来源策略；并于 `2026-12-23 15:12` 进一步批准将底层苹果认证与签名引擎切换为 MIT 许可、持续跟进上游协议变动的成熟 Rust 引擎 **`isideload`**（替代手写 GSA/Anisette/CSR/签名实现，保留既有 Tauri 2 壳、托盘 7 天续签守护与专属 `com.ultrapod.ultrapodLite` 校验）。
 
 - **工程分层（Cargo Workspace）**：`installer/` 独立于 `app/` 与 `hardware-daemon/`，包含 3 个成员：
-  - `installer/core`（`ultrapod-installer-core`）：无 UI 纯业务逻辑，拆分为 `apple/`（GSA-SRP 登录、2FA、Anisette v3、开发证书与描述文件签发）、`sign/`（`.ipa` 解包、Bundle ID/描述文件改写与 Mach-O 重签）、`device/`（USB/Wi-Fi 设备发现、配对与推送安装）、`keeper.rs`（7 天到期追踪 `phones.json` 与无人值守 Wi-Fi 自动续签条件守卫）、`vault.rs`（系统钥匙串凭据存储与日志脱敏）、`ipa_source.rs`（本地 `.ipa` 导入与 GitHub Releases 拉取）。
+  - `installer/core`（`ultrapod-installer-core`）：无 UI 纯业务逻辑，封装 `isideload` 引擎提供 `apple/`（GSA-SRP 登录、受信任设备与短信双 2FA、Anisette v3 独立设备身份与自动重同步、开发证书与描述文件签发）、`device/`（`idevice` USB/Wi-Fi 设备发现、已装应用身份核验与 Wi-Fi 同步开启）、`keeper.rs`（7 天到期追踪 `phones.json` 与无人值守 Wi-Fi 自动续签条件守卫）、`vault.rs`（系统钥匙串凭据存储与日志脱敏）、`ipa_source.rs`（专属 `com.ultrapod.ultrapodLite` `.ipa` 校验、本地缓存与 GitHub Releases 拉取）。
   - `installer/cli`（`ultrapod-installer`）：与 GUI 共用 `core` 的命令行入口，用于本地联调、脚本化验收与排错。
-  - `installer/app`（Tauri 2 + React + Vite + TypeScript）：极简薄壳，零第三方 UI 组件库、手写 CSS；仅保留 3 个核心页（`Install` 安装 / `Devices` 设备与续签 / `Apple ID` 账号），支持关窗隐藏到系统托盘与每 6 小时 `keeper_loop` 自动续签。
+  - `installer/app`（Tauri 2 + React + Vite + TypeScript）：极简薄壳，零第三方 UI 组件库、手写 CSS；仅保留 3 个核心页（`Install` 安装 / `Devices` 设备与续签 / `Apple ID` 账号），支持交互式设备/短信 2FA、关窗隐藏到系统托盘与每 6 小时 `keeper_loop` 自动续签。
 - **能力与安全边界**：
   - **免费 Apple ID 限制**：免费团队签名有效期 7 天、单设备最多 3 个活跃自签 App、每 7 天最多注册 10 个 App ID；本地播放、后台音频、语音备忘录、OpenSubsonic、开放曲库、Spotify、网易云/QQ 中继均可正常工作，**Apple Music（`MusicKit`）因需付费开发者账号开通 App Service 而在免费自签下不可用**（安装器需向用户明示）。
-  - **Anisette 与 `.ipa` 来源**：默认使用可配置的远程 Anisette v3 服务（支持自定义自建地址，跨 Windows/macOS 零 iTunes DLL 依赖）；`.ipa` 支持本地选择文件或拉取 GitHub Releases 中由 `.github/workflows/build-ios-ipa.yml` 构建的 `UltraPod-Lite-unsigned.ipa`。
+  - **Anisette 与 `.ipa` 来源**：默认使用 `https://ani.iloader.app`（支持自定义任何 Anisette v3 地址，跨 Windows/macOS 零 iTunes DLL 依赖）；`.ipa` 支持本地选择文件或拉取 GitHub Releases 中由 `.github/workflows/build-ios-ipa.yml` 构建的 `UltraPod-Lite-unsigned.ipa`。
   - **凭据与安全防护**：Apple 密码与会话仅存系统钥匙串（`keyring`），本地状态文件收紧访问权限，日志落盘具备脱敏断言确保不输出邮箱/密码/令牌；替换已有开发证书必须用户显式确认。
 - **已审批依赖清单**：
-  - Rust 基础：`tokio`、`reqwest`、`serde`、`serde_json`、`plist`、`zip`、`chrono`、`thiserror`、`tracing`、`clap`、`keyring`
-  - Apple 认证与签名：`idevice`、`apple-codesign`、`srp`、`pbkdf2`、`aes`、`cbc`、`sha2`、`hmac`、`rcgen`、`tokio-tungstenite`（Anisette v3 独立设备身份签发 WebSocket）
+  - Rust 基础：`tokio`、`reqwest`、`rustls`、`serde`、`serde_json`、`plist`、`zip`、`chrono`、`thiserror`、`tracing`、`clap`、`keyring`、`sha2`
+  - Apple 认证、签名与设备传输：`isideload`（MIT，含 `fs-storage`、`apple-codesign-quick`、Anisette v3、RSA-2048 证书与双 2FA）、`idevice`（`0.1.68`，与 `isideload` 共享 `IdeviceProvider`）
   - Tauri 2 与前端壳：`tauri`（v2）、`tauri-plugin-log`、`tauri-plugin-dialog`、`react`、`react-dom`、`@tauri-apps/api`（v2）、`vite`、`typescript`
 
 ---
