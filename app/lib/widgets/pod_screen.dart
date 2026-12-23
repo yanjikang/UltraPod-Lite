@@ -1466,13 +1466,16 @@ class _RightPreviewPane extends StatelessWidget {
       final adapter = source == AudioSourceType.qqMusic
           ? controller.qqMusicAdapter
           : controller.neteaseAdapter;
+      final err = adapter.authClient.lastError;
       inner = _ContextPreviewGlyph(
         skin: skin,
         kind: PodGlyphKind.cloud,
         title: source.label,
-        subtitle: adapter.isLoggedIn
-            ? '${adapter.authClient.session.displayName} · ${adapter.authClient.baseUrl}'
-            : '未登录 · ${adapter.authClient.baseUrl}',
+        subtitle: err != null
+            ? '上次提示：$err'
+            : adapter.isLoggedIn
+                ? '${adapter.authClient.session.displayName} · ${adapter.authClient.connectionLabel}'
+                : '未登录 · ${adapter.authClient.connectionLabel}',
       );
     } else if (page == PodPageType.openSourceSettings) {
       glowColor = skin.accent;

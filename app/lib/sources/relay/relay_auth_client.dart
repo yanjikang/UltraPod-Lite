@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 
 import '../../core/models/audio_models.dart';
 import '../local/local_library_store.dart';
+import 'direct_music_backend.dart';
 
 /// 自托管中继登录会话（凭据仅持久化在本机 SQLite，不上传第三方）
 class RelaySession {
@@ -53,15 +54,17 @@ class RelayException implements Exception {
   String toString() => message;
 }
 
-/// 与自托管 relay/ 服务通信的 HTTP 客户端（默认仅监听 127.0.0.1，零额外 Flutter 依赖）
+/// 网易云 / QQ 音乐统一认证与接口客户端：默认手机端直连（免电脑中继），也支持切换至自托管 relay/ 服务
 class RelayAuthClient {
-  static const String defaultBaseUrl = 'http://127.0.0.1:30087';
+  static const String directModeUrl = 'direct';
+  static const String defaultBaseUrl = directModeUrl;
 
   final AudioSourceType sourceType;
   final LocalLibraryStore store;
   final http.Client httpClient;
+  late final DirectMusicBackend _directBackend;
 
-  String _baseUrl = defaultBaseUrl;
+  String _baseUrl;
   RelaySession _session = const RelaySession(cookie: '');
   String _lastError = '';
 
@@ -69,7 +72,11 @@ class RelayAuthClient {
     required this.sourceType,
     required this.store,
     http.Client? httpClient,
-  }) : httpClient = httpClient ?? http.Client();
+    String initialBaseUrl = defaultBaseUrl,
+  })  : httpClient = httpClient ?? http.Client(),
+        _baseUrl = normalizeBaseUrl(initialBaseUrl) {
+    _directBackend = DirectMusicBackend(this.httpClient);
+  }
 
   static String sourceSegment(AudioSourceType source) {
     switch (source) {
@@ -83,6 +90,8 @@ class RelayAuthClient {
   }
 
   String get baseUrl => _baseUrl;
+  bool get isDirectMode => _baseUrl == directModeUrl;
+  String get connectionLabel => isDirectMode ? '手机直连（免电脑）' : _baseUrl;
   RelaySession get session => _session;
   bool get isLoggedIn => _session.isLoggedIn;
   String? get lastError => _lastError.isEmpty ? null : _lastError;
@@ -96,10 +105,12 @@ class RelayAuthClient {
 
   static String normalizeBaseUrl(String raw) {
     var value = raw.trim().replaceAll(RegExp(r'/+$'), '');
-    if (value.isEmpty) return defaultBaseUrl;
+    if (value.isEmpty || value.toLowerCase() == directModeUrl) {
+      return directModeUrl;
+    }
     final uri = Uri.tryParse(value);
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
-      throw const RelayException('中继地址必须是合法的 http:// 或 https:// 地址');
+      throw const RelayException('请输入 direct（手机直连）或合法的 http:// / https:// 中继地址');
     }
     return value;
   }
@@ -149,6 +160,28 @@ class RelayAuthClient {
     String? cookie,
     Duration timeout = const Duration(seconds: 15),
   }) async {
+    if (isDirectMode) {
+      try {
+        final decoded = await _directBackend.dispatch(
+          sourceType: sourceType,
+          method: method,
+          path: path,
+          body: body,
+          cookie: cookie ?? _session.cookie,
+          timeout: timeout,
+        );
+        _lastError = '';
+        return decoded;
+      } on RelayException catch (e) {
+        _lastError = e.message;
+        rethrow;
+      } catch (e) {
+        final msg = e.toString().replaceFirst('Exception: ', '');
+        _lastError = msg;
+        throw RelayException(msg);
+      }
+    }
+
     final uri = Uri.parse('$_baseUrl/api/${sourceSegment(sourceType)}$path');
     try {
       final response = await httpClient
@@ -172,10 +205,13 @@ class RelayAuthClient {
       }
       _lastError = '';
       return decoded;
-    } on RelayException {
+    } on RelayException catch (e) {
+      _lastError = e.message;
       rethrow;
     } catch (e) {
-      throw RelayException('无法连接中继 $_baseUrl：${e.toString().replaceFirst('Exception: ', '')}');
+      final msg = '无法连接中继 $_baseUrl：${e.toString().replaceFirst('Exception: ', '')}';
+      _lastError = msg;
+      throw RelayException(msg);
     }
   }
 

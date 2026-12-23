@@ -66,6 +66,15 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>UltraPod-Lite 需要访问局域网以连接自托管音乐服务器（如 Navidrome / OpenSubsonic / 可选中继）</string>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>UltraPod-Lite 需要访问 Apple Music 资料库以浏览歌单、专辑并控制播放</string>
 	<key>NSMicrophoneUsageDescription</key>

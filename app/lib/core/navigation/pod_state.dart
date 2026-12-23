@@ -947,7 +947,7 @@ class PodController extends ChangeNotifier {
     try {
       await adapter.authClient.configureBaseUrl(raw);
       showCapabilityNotice(
-        '${source.label} 中继地址已设为 ${adapter.authClient.baseUrl}',
+        '${source.label} 连接模式已设为 ${adapter.authClient.connectionLabel}',
       );
     } catch (e) {
       showCapabilityNotice(e.toString());
@@ -957,9 +957,17 @@ class PodController extends ChangeNotifier {
 
   /// 发送网易云短信验证码
   Future<bool> relaySendSmsCaptcha(String phone) async {
+    final cleaned = phone.replaceAll(RegExp(r'\D'), '');
+    if (cleaned.isEmpty) {
+      showCapabilityNotice('请输入 11 位中国大陆手机号');
+      notifyListeners();
+      return false;
+    }
+    showCapabilityNotice('正在发送网易云短信验证码…');
+    notifyListeners();
     try {
-      await neteaseAdapter.authClient.sendSmsCaptcha(phone);
-      showCapabilityNotice('验证码已发送至 $phone，请查收短信');
+      await neteaseAdapter.authClient.sendSmsCaptcha(cleaned);
+      showCapabilityNotice('验证码已发送至 $cleaned，请查收短信');
       notifyListeners();
       return true;
     } catch (e) {
@@ -2277,11 +2285,11 @@ class PodController extends ChangeNotifier {
             },
           ),
           PodMenuItem(
-            title: '自托管中继地址',
-            trailing: adapter.authClient.baseUrl,
+            title: '连接模式 / 中继地址',
+            trailing: adapter.authClient.connectionLabel,
             onSelect: () => openWheelTextInput(
-              title: '${source.label} 中继地址',
-              hint: '默认 http://127.0.0.1:30087',
+              title: '${source.label} 连接模式',
+              hint: '填 direct（或留空）为手机直连，也可填自托管中继 http://...',
               initialValue: adapter.authClient.baseUrl,
               isUrlField: true,
               preferNativeKeyboard: true,
@@ -2297,16 +2305,19 @@ class PodController extends ChangeNotifier {
                 title: '网易云手机号',
                 hint: '输入 11 位手机号，下一步接收验证码',
                 initialValue: '',
+                preferNativeKeyboard: true,
                 onSubmitted: (phone) async {
-                  if (phone.trim().isEmpty) return;
-                  final sent = await relaySendSmsCaptcha(phone);
+                  final cleaned = phone.replaceAll(RegExp(r'\D'), '');
+                  if (cleaned.isEmpty) return;
+                  final sent = await relaySendSmsCaptcha(cleaned);
                   if (!sent) return;
                   openWheelTextInput(
                     title: '短信验证码',
                     hint: '输入短信收到的验证码',
                     initialValue: '',
+                    preferNativeKeyboard: true,
                     onSubmitted: (captcha) =>
-                        relayLoginBySms(phone, captcha),
+                        relayLoginBySms(cleaned, captcha),
                   );
                 },
               ),

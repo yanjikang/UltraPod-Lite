@@ -62,7 +62,9 @@ class RelaySourceAdapter extends AudioSourceAdapter {
 
   @override
   List<String> get capabilityNotices => [
-        '个人自用自托管中继音源：登录 Cookie 仅存本机并逐次携带至 ${authClient.baseUrl}',
+        authClient.isDirectMode
+            ? '个人自用手机直连模式（免电脑中继）：登录 Cookie 仅存本机 SQLite'
+            : '个人自用自托管中继音源：登录 Cookie 仅存本机并逐次携带至 ${authClient.baseUrl}',
         '受平台风控与会员权益限制，部分歌曲可能仅可试听或无法取流',
         '不支持离线导出；非官方接口可能随平台策略变化失效',
       ];

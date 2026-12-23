@@ -92,11 +92,13 @@
 - `fetchPlaylists() / fetchArtists() / fetchAlbums() / fetchTracks()`：分页拉取标准 `TrackModel` / `AlbumModel`。
 - `playTrack(track, queue)` / `pause()` / `seek()` / `setSpeed()`：调度底层播放器执行播放。
 
-### 2.2 自托管中继音源（网易云音乐 / QQ 音乐）
+### 2.2 网易云音乐 / QQ 音乐音源（默认手机直连 + 可选自托管中继）
 
-> **决策留痕**：负责人于 `2026-12-22 13:41` 裁决采用方案 B1（自托管社区 API 中继 + 设备内登录），明确「不需要打开官方 App」，并授权 Cookie 凭据代理、非官方 Web 接口与音源解析的适用范围及风险承担。
+> **决策留痕**：负责人于 `2026-12-22 13:41` 裁决设备内登录播放（不需要打开官方 App），授权凭据处理与非官方接口适用范围；并于 `2026-12-23 16:48` 进一步拍板**做法 2（彻底免电脑中继，手机端独立直连）**，要求 iPhone 脱离电脑与局域网、使用蜂窝流量也可直接登录与听歌。
 
-- **部署形态**：`relay/` 为独立于 `app/` 的 Node.js 自托管服务（零第三方依赖，仅使用 Node 内置 `http`/`crypto`），仅运行在用户本机或用户自有局域网，不托管至第三方云；Flutter 端通过 `http://<relay-host>:<port>` 访问。
+- **双模形态（默认直连，零新增 Flutter 依赖）**：
+  - **默认手机直连（`direct` 模式）**：在 `app/lib/sources/relay/direct_music_crypto.dart`（纯 Dart FIPS-197 AES-128-CBC + `BigInt.modPow` RSA 1024 + MD5 `zza` 签名，逐字节对齐 Node/OpenSSL 黄金向量）与 `direct_music_backend.dart` 中直接发起 HTTPS 请求，完全不依赖电脑端 `relay/` 进程。
+  - **可选自托管中继**：在音源配置页将「连接模式 / 中继地址」改为 `http://<relay-host>:30087` 时，自动切回 `relay/` Node.js 无状态中继模式；iOS `Info.plist` 已配置 `NSAppTransportSecurity`（`NSAllowsArbitraryLoads` / `NSAllowsLocalNetworking`）与 `NSLocalNetworkUsageDescription` 以兼容音频 HTTP 流与局域网服务。
 - **登录方式（均无需打开官方 App）**：
   - 网易云音乐：手机号 + 短信验证码登录（`weapi/sms/captcha/sent`、`weapi/login/cellphone`），或 Cookie 导入；二维码登录可作为可选辅助（扫码确认那一下仍需手机官方 App）。
   - QQ 音乐：Cookie 导入登录（浏览器登录一次后导入 Cookie，设备内不跳转官方 App）；手机号验证码登录受上游风控限制，暂不提供。

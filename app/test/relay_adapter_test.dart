@@ -5,6 +5,7 @@ import 'package:ultrapod_lite/core/input/pod_input_bus.dart';
 import 'package:ultrapod_lite/core/navigation/pod_state.dart';
 import 'package:ultrapod_lite/core/skin/skin_model.dart';
 import 'package:ultrapod_lite/sources/local/local_library_store.dart';
+import 'package:ultrapod_lite/sources/relay/direct_music_crypto.dart';
 import 'package:ultrapod_lite/sources/relay/relay_auth_client.dart';
 import 'package:ultrapod_lite/sources/relay/relay_source_adapter.dart';
 
@@ -131,8 +132,9 @@ class _MockRelayHttpClient extends http.BaseClient {
 RelaySourceAdapter _adapter(
   AudioSourceType source,
   LocalLibraryStore store,
-  http.Client client,
-) {
+  http.Client client, {
+  String initialBaseUrl = 'http://127.0.0.1:30087',
+}) {
   return RelaySourceAdapter(
     sourceType: source,
     store: store,
@@ -140,11 +142,94 @@ RelaySourceAdapter _adapter(
       sourceType: source,
       store: store,
       httpClient: client,
+      initialBaseUrl: initialBaseUrl,
     ),
   );
 }
 
+class _MockDirectNeteaseClient extends http.BaseClient {
+  final List<Uri> uris = [];
+  final List<String> bodies = [];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    uris.add(request.url);
+    if (request is http.Request) {
+      bodies.add(request.body);
+    }
+    final path = request.url.path;
+    if (path.endsWith('/weapi/sms/captcha/sent')) {
+      return _resp({'code': 200});
+    }
+    if (path.endsWith('/weapi/login/cellphone')) {
+      return _resp(
+        {
+          'code': 200,
+          'profile': {'userId': 9001, 'nickname': '直连网易云', 'vipLevel': 2},
+          'csrf_token': 'direct_csrf',
+        },
+        headers: {
+          'set-cookie': 'MUSIC_U=direct_u_tok; Path=/; HttpOnly, __csrf=direct_csrf; Path=/',
+        },
+      );
+    }
+    return _resp({'code': 404});
+  }
+
+  http.StreamedResponse _resp(
+    Map<String, dynamic> data, {
+    Map<String, String> headers = const {},
+  }) {
+    final bytes = utf8.encode(jsonEncode(data));
+    return http.StreamedResponse(
+      Stream<List<int>>.fromFuture(Future.value(bytes)),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8', ...headers},
+    );
+  }
+}
+
 void main() {
+  test('DirectMusicCrypto matches Node.js/OpenSSL golden vectors for weapi and qqSign', () {
+    final weapi = DirectMusicCrypto.weapiEncrypt(
+      {'cellphone': '13800138000', 'ctcode': '86', 'csrf_token': ''},
+      secretKey: '0123456789abcdef',
+    );
+    expect(
+      weapi['params'],
+      'Ah9Uk4XN1mhzJPM/45ZB2Y9QEQPzK/p7mNy/JQOGNSLhm3yd01sVoQDDC2uey6e4kz06cseAMK26+aQtnqoxqcWdAxVYcdiDGqSUUvt5nhecY1IXkWbje6preEAT18Qk',
+    );
+    expect(
+      weapi['encSecKey'],
+      '35701388baf89fed412e11269b9c76625d095ecaf17f03fa018abe19ea2d38b949debf242ee39a71ca1f6cda71b1b86a45aa909ee27f7e78e267d34e732f0de948206c3340a788d0003372183e2f753c1f78b66ac23d134ac1fc9b993156520ea826b8aa89a962d4491b4b8d7e08738e1da9b07aa39bf4a7ef0b1c210728cd52',
+    );
+    expect(
+      DirectMusicCrypto.qqSign('{"comm":{"ct":24}}', randomPart: 'abcdefghijkl'),
+      'zzaabcdefghijkle78ca22bd3ac9b66946dbebd88be9be4',
+    );
+  });
+
+  test('RelayAuthClient defaults to direct mode and performs weapi SMS login without PC relay', () async {
+    final store = LocalLibraryStore.inMemory();
+    final mock = _MockDirectNeteaseClient();
+    final client = RelayAuthClient(
+      sourceType: AudioSourceType.netease,
+      store: store,
+      httpClient: mock,
+    );
+    expect(client.isDirectMode, isTrue);
+
+    await client.sendSmsCaptcha('138-0013-8000');
+    expect(mock.uris.last.host, 'music.163.com');
+    expect(mock.uris.last.path, '/weapi/sms/captcha/sent');
+    expect(mock.bodies.last, contains('params='));
+    expect(mock.bodies.last, contains('encSecKey='));
+
+    await client.loginBySms('13800138000', '1234');
+    expect(client.isLoggedIn, isTrue);
+    expect(client.session.displayName, '直连网易云');
+    expect(client.session.cookie, contains('MUSIC_U=direct_u_tok'));
+  });
   test('RelayAuthClient normalizes URL, persists session and sends X-Relay-Cookie', () async {
     final store = LocalLibraryStore.inMemory();
     final mock = _MockRelayHttpClient();
