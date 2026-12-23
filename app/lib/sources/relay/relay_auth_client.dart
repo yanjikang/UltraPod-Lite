@@ -244,6 +244,15 @@ class RelayAuthClient {
     await _applyAuthResponse(data);
   }
 
+  /// 手机号 + 密码登录并保存会话（仅网易云手机直连支持）
+  Future<void> loginByPassword(String phone, String password) async {
+    final data = await request('POST', '/auth/password/login', body: {
+      'phone': phone.trim(),
+      'password': password,
+    });
+    await _applyAuthResponse(data);
+  }
+
   /// 导入浏览器登录后的 Cookie 并校验登录态
   Future<void> loginByCookie(String cookie) async {
     final trimmed = cookie.trim();

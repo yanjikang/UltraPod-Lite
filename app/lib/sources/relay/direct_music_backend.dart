@@ -18,7 +18,10 @@ class DirectMusicBackend {
   };
 
   static const String _neteaseDeviceCookie =
-      'os=pc; osver=Windows-10; appver=8.9.70; channel=netease; WEVNSM=1.0.0';
+      'os=pc; osver=Windows-10; appver=8.9.70; channel=netease; WEVNSM=1.0.0; __remember_me=true';
+
+  /// 保存发短信验证码等前置步骤返回的临时 Cookie（如 NMTID），供后续登录接口连续携带
+  String _neteaseTransientCookie = '';
 
   static const Map<String, String> _qqBaseHeaders = {
     'User-Agent':
@@ -147,10 +150,66 @@ class DirectMusicBackend {
   void _assertNeteaseOk(Map<String, dynamic> json, String context) {
     final code = (json['code'] as num?)?.toInt() ?? -1;
     if (code != 200 && code != 201) {
-      final msg =
-          (json['msg'] as String?) ?? (json['message'] as String?) ?? 'code=$code';
-      throw Exception('网易云 $context 失败：$msg');
+      final rawMsg =
+          (json['msg'] as String?) ?? (json['message'] as String?) ?? '';
+      if (code == -462) {
+        throw Exception(
+          '网易云 $context 触发安全风控（-462${rawMsg.isNotEmpty ? '：$rawMsg' : ''}），请改用「导入 Cookie 登录」',
+        );
+      }
+      if (code == 8821) {
+        throw Exception(
+          '网易云要求切换登录方式（8821${rawMsg.isNotEmpty ? '：$rawMsg' : ''}），请改用「导入 Cookie 登录」',
+        );
+      }
+      if (code == 503) {
+        throw Exception(
+          '网易云 $context 失败（503）：${rawMsg.isNotEmpty ? rawMsg : '验证码错误或已过期'}',
+        );
+      }
+      final detail = rawMsg.isNotEmpty ? '$rawMsg (code=$code)' : 'code=$code';
+      throw Exception('网易云 $context 失败：$detail');
     }
+  }
+
+  String _ensureTransientNeteaseCookie() {
+    if (!_neteaseTransientCookie.contains('NMTID=')) {
+      _neteaseTransientCookie = DirectMusicCrypto.mergeCookies([
+        _neteaseTransientCookie,
+        'NMTID=${DirectMusicCrypto.randomHex(32)}',
+      ]);
+    }
+    return _neteaseTransientCookie;
+  }
+
+  Map<String, dynamic> _extractNeteaseLoginResult(
+    ({Map<String, dynamic> json, String setCookie}) res,
+  ) {
+    final parts = <String>[
+      _neteaseDeviceCookie,
+      _neteaseTransientCookie,
+      res.setCookie,
+    ];
+    final rawCookie = res.json['cookie'];
+    if (rawCookie is String && rawCookie.trim().isNotEmpty) {
+      parts.add(DirectMusicCrypto.collectSetCookies([rawCookie]));
+    } else if (rawCookie is Map && rawCookie['MUSIC_U'] != null) {
+      parts.add('MUSIC_U=${rawCookie['MUSIC_U']}');
+    }
+    if (res.json['csrf_token'] != null) {
+      parts.add('__csrf=${res.json['csrf_token']}');
+    }
+    final merged = DirectMusicCrypto.mergeCookies(parts);
+    if (!merged.contains('MUSIC_U=')) {
+      throw Exception(
+        '网易云未返回有效登录票据（MUSIC_U），可能被安全风控拦截，请改用「导入 Cookie 登录」',
+      );
+    }
+    return {
+      'ok': true,
+      'cookie': merged,
+      'profile': _mapNeteaseProfile(res.json['profile'] ?? res.json['account']),
+    };
   }
 
   Map<String, dynamic>? _mapNeteaseProfile(dynamic raw) {
@@ -185,12 +244,19 @@ class DirectMusicBackend {
       if (!RegExp(r'^\d{11}$').hasMatch(phone)) {
         throw Exception('请输入 11 位中国大陆手机号');
       }
+      final preCookie = _ensureTransientNeteaseCookie();
       final res = await _neteaseWeapi(
         'sms/captcha/sent',
         {'cellphone': phone, 'ctcode': '86'},
-        '',
+        preCookie,
         timeout,
       );
+      if (res.setCookie.isNotEmpty) {
+        _neteaseTransientCookie = DirectMusicCrypto.mergeCookies([
+          _neteaseTransientCookie,
+          res.setCookie,
+        ]);
+      }
       _assertNeteaseOk(res.json, '发送验证码');
       return {'ok': true, 'sent': true};
     }
@@ -205,34 +271,45 @@ class DirectMusicBackend {
       if (!RegExp(r'^\d{4,8}$').hasMatch(captcha)) {
         throw Exception('请输入短信收到的数字验证码');
       }
+      final preCookie = _ensureTransientNeteaseCookie();
       final res = await _neteaseWeapi(
         'login/cellphone',
         {
           'phone': phone,
           'countrycode': '86',
           'captcha': captcha,
-          'rememberLogin': true,
+          'rememberLogin': 'true',
         },
-        '',
+        preCookie,
         timeout,
       );
       _assertNeteaseOk(res.json, '验证码登录');
-      final parts = <String>[_neteaseDeviceCookie, res.setCookie];
-      final rawCookie = res.json['cookie'];
-      if (rawCookie is String && rawCookie.trim().isNotEmpty) {
-        parts.add(rawCookie);
-      } else if (rawCookie is Map && rawCookie['MUSIC_U'] != null) {
-        parts.add('MUSIC_U=${rawCookie['MUSIC_U']}');
+      return _extractNeteaseLoginResult(res);
+    }
+
+    if (path == '/auth/password/login') {
+      final phone = ((body?['phone'] as String?) ?? '').replaceAll(RegExp(r'\D'), '');
+      final password = (body?['password'] as String?) ?? '';
+      if (!RegExp(r'^\d{11}$').hasMatch(phone)) {
+        throw Exception('请输入 11 位中国大陆手机号');
       }
-      if (res.json['csrf_token'] != null) {
-        parts.add('__csrf=${res.json['csrf_token']}');
+      if (password.isEmpty) {
+        throw Exception('请输入网易云账号密码');
       }
-      final merged = DirectMusicCrypto.mergeCookies(parts);
-      return {
-        'ok': true,
-        'cookie': merged,
-        'profile': _mapNeteaseProfile(res.json['profile'] ?? res.json['account']),
-      };
+      final preCookie = _ensureTransientNeteaseCookie();
+      final res = await _neteaseWeapi(
+        'login/cellphone',
+        {
+          'phone': phone,
+          'countrycode': '86',
+          'password': DirectMusicCrypto.md5Hex(password),
+          'rememberLogin': 'true',
+        },
+        preCookie,
+        timeout,
+      );
+      _assertNeteaseOk(res.json, '密码登录');
+      return _extractNeteaseLoginResult(res);
     }
 
     if (path == '/auth/cookie') {

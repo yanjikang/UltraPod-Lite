@@ -1073,10 +1073,38 @@ class PodController extends ChangeNotifier {
 
   /// 网易云手机号 + 验证码登录，成功后自动同步个人曲库
   Future<void> relayLoginBySms(String phone, String captcha) async {
+    showCapabilityNotice('正在验证网易云短信验证码…');
+    notifyListeners();
     try {
       await neteaseAdapter.authClient.loginBySms(phone, captcha);
-      showCapabilityNotice('网易云登录成功：${neteaseAdapter.authClient.session.displayName}');
+      showCapabilityNotice(
+        '网易云登录成功（${neteaseAdapter.authClient.session.displayName}），正在同步个人歌单…',
+      );
+      notifyListeners();
       await syncRelayLibrary(AudioSourceType.netease);
+      if (neteaseAdapter.hasRemoteCatalog) {
+        await switchSource(AudioSourceType.netease);
+      }
+    } catch (e) {
+      showCapabilityNotice('网易云登录失败：$e');
+    }
+    notifyListeners();
+  }
+
+  /// 网易云手机号 + 密码登录，成功后自动同步个人曲库
+  Future<void> relayLoginByPassword(String phone, String password) async {
+    showCapabilityNotice('正在使用手机号与密码登录网易云…');
+    notifyListeners();
+    try {
+      await neteaseAdapter.authClient.loginByPassword(phone, password);
+      showCapabilityNotice(
+        '网易云登录成功（${neteaseAdapter.authClient.session.displayName}），正在同步个人歌单…',
+      );
+      notifyListeners();
+      await syncRelayLibrary(AudioSourceType.netease);
+      if (neteaseAdapter.hasRemoteCatalog) {
+        await switchSource(AudioSourceType.netease);
+      }
     } catch (e) {
       showCapabilityNotice('网易云登录失败：$e');
     }
@@ -1089,6 +1117,8 @@ class PodController extends ChangeNotifier {
     String cookie,
   ) async {
     final adapter = _relayAdapterFor(source);
+    showCapabilityNotice('正在校验 ${source.label} Cookie 登录态…');
+    notifyListeners();
     try {
       await adapter.authClient.loginByCookie(cookie);
       showCapabilityNotice('${source.label} 登录成功：${adapter.authClient.session.displayName}');
@@ -1133,6 +1163,7 @@ class PodController extends ChangeNotifier {
   Future<void> clearRelaySession(AudioSourceType source) async {
     final adapter = _relayAdapterFor(source);
     await adapter.authClient.clearSession();
+    adapter.clearCatalog();
     _playbackBySource.remove(source);
     _favoritesBySource.remove(source);
     await reloadSourceCatalog(source, notify: false);
@@ -2394,7 +2425,7 @@ class PodController extends ChangeNotifier {
               onSubmitted: (val) => configureRelayBaseUrl(source, val),
             ),
           ),
-          if (isNetease)
+          if (isNetease) ...[
             PodMenuItem(
               title: '手机号 + 短信验证码登录',
               trailing: adapter.isLoggedIn ? '可重新登录' : '推荐',
@@ -2420,6 +2451,34 @@ class PodController extends ChangeNotifier {
                 },
               ),
             ),
+            PodMenuItem(
+              title: '手机号 + 密码登录',
+              trailing: adapter.isLoggedIn ? '已登录' : '备选',
+              hasChevron: false,
+              onSelect: () => openWheelTextInput(
+                title: '网易云手机号',
+                hint: '输入 11 位手机号，下一步输入密码',
+                initialValue: '',
+                preferNativeKeyboard: true,
+                onSubmitted: (phone) async {
+                  final cleaned = phone.replaceAll(RegExp(r'\D'), '');
+                  if (cleaned.isEmpty) {
+                    showCapabilityNotice('请输入 11 位中国大陆手机号');
+                    return;
+                  }
+                  openWheelTextInput(
+                    title: '网易云登录密码',
+                    hint: '输入网易云账号密码（仅做 MD5 传输不落盘）',
+                    initialValue: '',
+                    obscureText: true,
+                    preferNativeKeyboard: true,
+                    onSubmitted: (pwd) =>
+                        relayLoginByPassword(cleaned, pwd),
+                  );
+                },
+              ),
+            ),
+          ],
           PodMenuItem(
             title: '导入 Cookie 登录',
             trailing: adapter.isLoggedIn ? '可重新导入' : '无需打开 App',

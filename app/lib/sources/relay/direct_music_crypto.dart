@@ -221,6 +221,31 @@ class DirectMusicCrypto {
     return '$_qqSignPrefix$suffix$digest'.toLowerCase();
   }
 
+  static const Set<String> _cookieAttrNames = <String>{
+    'path',
+    'domain',
+    'expires',
+    'max-age',
+    'samesite',
+    'secure',
+    'httponly',
+    'priority',
+    'partitioned',
+  };
+
+  /// 计算 UTF-8 文本的小写 MD5 十六进制摘要
+  static String md5Hex(String text) => md5.convert(utf8.encode(text)).toString();
+
+  /// 生成随机小写十六进制串（如网易云 NMTID 设备标识）
+  static String randomHex([int length = 32]) {
+    const hex = '0123456789abcdef';
+    final buf = StringBuffer();
+    for (var i = 0; i < length; i++) {
+      buf.write(hex[_rng.nextInt(16)]);
+    }
+    return buf.toString();
+  }
+
   static Map<String, String> parseCookie(String? cookieHeader) {
     final result = <String, String>{};
     if (cookieHeader == null || cookieHeader.trim().isEmpty) return result;
@@ -229,32 +254,38 @@ class DirectMusicCrypto {
       if (idx <= 0) continue;
       final key = part.substring(0, idx).trim();
       final value = part.substring(idx + 1).trim();
-      if (key.isNotEmpty) result[key] = value;
+      if (key.isEmpty || _cookieAttrNames.contains(key.toLowerCase())) continue;
+      result[key] = value;
     }
     return result;
   }
 
-  /// 从 Set-Cookie 响应头（支持 package:http 逗号拼接格式）提取完整 Cookie 串
+  /// 从 Set-Cookie 响应头（支持 package:http 逗号拼接格式及网易云 JSON `;;` 拼接格式）提取纯净 Cookie 串
   static String collectSetCookies(List<String> setCookieHeaders) {
     final jar = <String, String>{};
     final exp1970 = RegExp(r'expires=Thu,\s*01\s+Jan\s+1970', caseSensitive: false);
     for (final rawHeader in setCookieHeaders) {
       if (rawHeader.trim().isEmpty) continue;
-      // 安全拆分逗号拼接的多条 Set-Cookie，跳过 Expires=Thu, 01 Jan 1970 内部逗号
-      final entries = rawHeader.split(
-        RegExp(r',(?=\s*[A-Za-z0-9_!#$%&*+\-.^`|~]+=)'),
-      );
-      for (final raw in entries) {
-        final first = raw.split(';').first;
-        final idx = first.indexOf('=');
-        if (idx <= 0) continue;
-        final key = first.substring(0, idx).trim();
-        final value = first.substring(idx + 1).trim();
-        if (key.isEmpty) continue;
-        if (value.isEmpty || exp1970.hasMatch(raw)) {
-          jar.remove(key);
-        } else {
-          jar[key] = value;
+      // 先按网易云 JSON cookie 的 `;;` 拆分，再安全拆分逗号拼接的多条 Set-Cookie（跳过 Expires 日期逗号）
+      for (final block in rawHeader.split(';;')) {
+        if (block.trim().isEmpty) continue;
+        final entries = block.split(
+          RegExp(r',(?=\s*[A-Za-z0-9_!#$%&*+\-.^`|~]+=)'),
+        );
+        for (final raw in entries) {
+          final first = raw.split(';').first;
+          final idx = first.indexOf('=');
+          if (idx <= 0) continue;
+          final key = first.substring(0, idx).trim();
+          final value = first.substring(idx + 1).trim();
+          if (key.isEmpty || _cookieAttrNames.contains(key.toLowerCase())) {
+            continue;
+          }
+          if (value.isEmpty || exp1970.hasMatch(raw)) {
+            jar.remove(key);
+          } else {
+            jar[key] = value;
+          }
         }
       }
     }

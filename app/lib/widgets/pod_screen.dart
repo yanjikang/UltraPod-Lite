@@ -1462,21 +1462,7 @@ class _RightPreviewPane extends StatelessWidget {
       inner = _SpotifyPreviewPane(skin: skin, controller: controller);
     } else if (page == PodPageType.relaySettings) {
       glowColor = skin.accent;
-      final source = controller.previewedRelaySource;
-      final adapter = source == AudioSourceType.qqMusic
-          ? controller.qqMusicAdapter
-          : controller.neteaseAdapter;
-      final err = adapter.authClient.lastError;
-      inner = _ContextPreviewGlyph(
-        skin: skin,
-        kind: PodGlyphKind.cloud,
-        title: source.label,
-        subtitle: err != null
-            ? '上次提示：$err'
-            : adapter.isLoggedIn
-                ? '${adapter.authClient.session.displayName} · ${adapter.authClient.connectionLabel}'
-                : '未登录 · ${adapter.authClient.connectionLabel}',
-      );
+      inner = _RelayPreviewPane(skin: skin, controller: controller);
     } else if (page == PodPageType.openSourceSettings) {
       glowColor = skin.accent;
       inner = _OpenSourcePreviewPane(skin: skin, controller: controller);
@@ -4111,6 +4097,123 @@ class _SpotifyPreviewPane extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: TextStyle(color: skin.accent, fontSize: 9),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 网易云 / QQ 音乐配置页右侧完整状态与错误反馈面板（支持多行展示登录进度与风控提示）
+class _RelayPreviewPane extends StatelessWidget {
+  final SkinModel skin;
+  final PodController controller;
+
+  const _RelayPreviewPane({
+    required this.skin,
+    required this.controller,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final source = controller.previewedRelaySource;
+    final adapter = source == AudioSourceType.qqMusic
+        ? controller.qqMusicAdapter
+        : controller.neteaseAdapter;
+    final titleLine = adapter.isLoggedIn
+        ? '● ${adapter.authClient.session.displayName}'
+        : '○ ${source.label} 未登录';
+    final statusMsg = controller.capabilityNotice ??
+        adapter.syncError ??
+        adapter.authClient.lastError;
+    final hasError = statusMsg != null &&
+        (statusMsg.contains('失败') ||
+            statusMsg.contains('风控') ||
+            statusMsg.contains('错误') ||
+            statusMsg.contains('缺少') ||
+            statusMsg.contains('切换'));
+
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          PodGlyph(
+            kind: PodGlyphKind.cloud,
+            size: 52,
+            skin: skin,
+            emphasized: true,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            titleLine,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: adapter.isLoggedIn ? skin.accent : skin.primaryText,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: skin.statusBarBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: skin.divider, width: 0.8),
+            ),
+            child: Text(
+              adapter.authClient.connectionLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: skin.primaryText,
+                fontSize: 9,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (statusMsg != null && statusMsg.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(
+                color: (hasError ? skin.highlightBg : skin.accent)
+                    .withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: (hasError ? skin.highlightBg : skin.accent)
+                      .withValues(alpha: 0.50),
+                  width: 0.8,
+                ),
+              ),
+              child: Text(
+                statusMsg,
+                maxLines: 6,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: hasError ? skin.primaryText : skin.accent,
+                  fontSize: 9.2,
+                  height: 1.32,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: 6),
+            Text(
+              adapter.isLoggedIn
+                  ? (adapter.hasRemoteCatalog ? '个人歌单已同步' : '已登录，点左侧同步歌单')
+                  : '支持手机直连登录，免电脑中继',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: skin.secondaryText, fontSize: 9.5),
             ),
           ],
         ],

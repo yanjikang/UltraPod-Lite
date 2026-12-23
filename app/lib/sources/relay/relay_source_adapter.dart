@@ -39,6 +39,16 @@ class RelaySourceAdapter extends AudioSourceAdapter {
   String? get lastPlaybackError => _lastPlaybackError;
   bool get isLoggedIn => authClient.isLoggedIn;
 
+  /// 清空内存中的已同步曲库缓存（退出登录时调用，防止旧曲目残留）
+  void clearCatalog() {
+    _tracks = const [];
+    _albums = const [];
+    _artists = const [];
+    _playlists = const [];
+    _syncError = null;
+    _lastPlaybackError = null;
+  }
+
   Color get _primaryColor => sourceType == AudioSourceType.netease
       ? const Color(0xFFC20C0C)
       : const Color(0xFF31C27C);

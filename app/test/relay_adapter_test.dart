@@ -151,23 +151,37 @@ RelaySourceAdapter _adapter(
 class _MockDirectNeteaseClient extends http.BaseClient {
   final List<Uri> uris = [];
   final List<String> bodies = [];
+  final List<String?> sentCookies = [];
+  int? forceLoginCode;
+  String? forceLoginMsg;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     uris.add(request.url);
+    sentCookies.add(request.headers['Cookie']);
     if (request is http.Request) {
       bodies.add(request.body);
     }
     final path = request.url.path;
     if (path.endsWith('/weapi/sms/captcha/sent')) {
-      return _resp({'code': 200});
+      return _resp(
+        {'code': 200},
+        headers: {'set-cookie': 'NMTID=server_nmtid_999; Path=/; HttpOnly'},
+      );
     }
     if (path.endsWith('/weapi/login/cellphone')) {
+      if (forceLoginCode != null) {
+        return _resp({'code': forceLoginCode, 'msg': forceLoginMsg ?? ''});
+      }
       return _resp(
         {
           'code': 200,
           'profile': {'userId': 9001, 'nickname': '直连网易云', 'vipLevel': 2},
           'csrf_token': 'direct_csrf',
+          'cookie':
+              'NMTID=server_nmtid_999; Max-Age=315360000; Expires=Thu, 01 Jan 2036 00:00:00 GMT; Path=/;;'
+              'MUSIC_U=direct_u_tok; Max-Age=1296000; Path=/; HTTPOnly;;'
+              '__csrf=direct_csrf; Path=/',
         },
         headers: {
           'set-cookie': 'MUSIC_U=direct_u_tok; Path=/; HttpOnly, __csrf=direct_csrf; Path=/',
@@ -230,6 +244,19 @@ void main() {
     expect(client.isLoggedIn, isTrue);
     expect(client.session.displayName, '直连网易云');
     expect(client.session.cookie, contains('MUSIC_U=direct_u_tok'));
+    expect(client.session.cookie, isNot(contains('Max-Age=')));
+    expect(client.session.cookie, isNot(contains('Path=')));
+    expect(mock.sentCookies.last, contains('NMTID=server_nmtid_999'));
+
+    // 验证风控错误码 -462 返回清晰中文指引
+    mock.forceLoginCode = -462;
+    mock.forceLoginMsg = '请完成验证操作';
+    await expectLater(
+      () => client.loginBySms('13800138000', '1234'),
+      throwsA(
+        isA<RelayException>().having((e) => e.message, 'message', contains('-462')),
+      ),
+    );
   });
   test('RelayAuthClient normalizes URL, persists session and sends X-Relay-Cookie', () async {
     final store = LocalLibraryStore.inMemory();
