@@ -45,8 +45,26 @@ jobs:
           channel: 'stable'
           cache: true
       - run: flutter pub get
-      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: flutter test test/relay_adapter_test.dart
+      - name: Analyze Dart code
+        run: |
+          set +e
+          OUT=$(flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1)
+          CODE=$?
+          echo "$OUT"
+          if [ $CODE -ne 0 ]; then
+            echo "$OUT" | grep -E "error •|Error:" | head -n 20 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $CODE
+          fi
+      - name: Run unit tests
+        run: |
+          set +e
+          OUT=$(flutter test test/relay_adapter_test.dart 2>&1)
+          CODE=$?
+          echo "$OUT"
+          if [ $CODE -ne 0 ]; then
+            echo "$OUT" | tail -n 20 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $CODE
+          fi
 
   build-ios-ipa:
     name: Build Unsigned iOS IPA

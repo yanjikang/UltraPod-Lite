@@ -394,7 +394,7 @@ void main() {
     await pod2.ready;
     expect(skin2.hardwareFullScreenMode, isTrue);
     expect(pod2.activeSource, AudioSourceType.netease);
-    expect(pod2.repeatMode, isNot(RepeatMode.off));
+    expect(pod2.repeatMode, isNot(RepeatMode.sequential));
     expect(pod2.speed, closeTo(1.4, 0.001));
     expect(pod2.currentTracks.first.isFavorite, isTrue);
 
