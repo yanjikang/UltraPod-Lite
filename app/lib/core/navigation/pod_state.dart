@@ -183,32 +183,7 @@ class PodController extends ChangeNotifier {
   DateTime _lastSessionPersistAt = DateTime.fromMillisecondsSinceEpoch(0);
   String? _engineLoadedTrackKey;
 
-  final List<VoiceMemoModel> _memos = [
-    VoiceMemoModel(
-      id: 'memo-demo-1',
-      title: '2026-12-06 灵感哼唱 #1',
-      duration: const Duration(seconds: 42),
-      createdAt: DateTime(2026, 12, 6, 2, 18),
-      createdLabel: '今天 02:18',
-      waveformPeaks: const [0.25, 0.55, 0.80, 0.45, 0.70, 0.35, 0.60],
-    ),
-    VoiceMemoModel(
-      id: 'memo-demo-2',
-      title: '会议纪要片段',
-      duration: const Duration(minutes: 3, seconds: 15),
-      createdAt: DateTime(2026, 12, 5, 19, 40),
-      createdLabel: '昨天 19:40',
-      waveformPeaks: const [0.40, 0.62, 0.50, 0.75, 0.38, 0.52, 0.44],
-    ),
-    VoiceMemoModel(
-      id: 'memo-demo-3',
-      title: '吉他和弦 Demo',
-      duration: const Duration(minutes: 1, seconds: 8),
-      createdAt: DateTime(2026, 12, 3, 14, 10),
-      createdLabel: '12-03',
-      waveformPeaks: const [0.30, 0.85, 0.65, 0.90, 0.48, 0.72, 0.34],
-    ),
-  ];
+  final List<VoiceMemoModel> _memos = [];
 
   PodController({
     required this.inputBus,
@@ -3021,15 +2996,6 @@ class PodController extends ChangeNotifier {
             hasChevron: false,
             onSelect: () async {
               await skinController.pickAndImportUpskinFile();
-              unawaited(_persistUiSettings());
-              notifyListeners();
-            },
-          ),
-          PodMenuItem(
-            title: '+ 载入示例琥珀 .upskin',
-            hasChevron: false,
-            onSelect: () async {
-              await skinController.importSampleUpskin(persist: true);
               unawaited(_persistUiSettings());
               notifyListeners();
             },

@@ -1,4 +1,3 @@
-import 'dart:ui' show Color;
 import '../core/audio/audio_contracts.dart';
 import '../core/models/audio_models.dart';
 import 'apple_music/apple_music_source_adapter.dart';
@@ -9,7 +8,7 @@ import 'open/soundcloud_source_adapter.dart';
 import 'spotify/spotify_source_adapter.dart';
 import 'subsonic/subsonic_source_adapter.dart';
 
-/// 本地音乐音源适配器（支持文件夹浏览、本地扫描曲库注入与内置预置曲目兜底）
+/// 本地音乐音源适配器（支持文件夹浏览与本地扫描曲库注入）
 class LocalAudioSourceAdapter extends AudioSourceAdapter {
   final List<TrackModel> _scannedTracks = [];
 
@@ -57,12 +56,7 @@ class LocalAudioSourceAdapter extends AudioSourceAdapter {
     return added;
   }
 
-  List<TrackModel> _activeTracks() {
-    if (_scannedTracks.isNotEmpty) {
-      return List.unmodifiable(_scannedTracks);
-    }
-    return _defaultDemoTracks;
-  }
+  List<TrackModel> _activeTracks() => List.unmodifiable(_scannedTracks);
 
   @override
   Future<List<TrackModel>> fetchTracks() async => _activeTracks();
@@ -80,12 +74,13 @@ class LocalAudioSourceAdapter extends AudioSourceAdapter {
   @override
   Future<List<PlaylistModel>> fetchPlaylists() async {
     final tracks = _activeTracks();
+    if (tracks.isEmpty) return const [];
     final half = tracks.take((tracks.length + 1) ~/ 2).map((t) => t.id).toList();
     return [
       PlaylistModel(
         id: 'local-Playlist-walk',
         sourceType: sourceType,
-        name: _scannedTracks.isNotEmpty ? '最近导入本地精选' : '深夜散步歌单',
+        name: '最近导入本地精选',
         description: '本地独立歌单',
         trackIds: half,
       ),
@@ -103,58 +98,6 @@ class LocalAudioSourceAdapter extends AudioSourceAdapter {
     }
     return map;
   }
-
-  static final List<TrackModel> _defaultDemoTracks = [
-    ..._makeAlbumTracks(
-      source: AudioSourceType.local,
-      albumId: 'l1',
-      albumTitle: 'Midnight Analog',
-      artist: 'City Tape',
-      folder: 'Music/Synthwave',
-      primary: const Color(0xFF1E3A8A),
-      secondary: const Color(0xFF38BDF8),
-      artworkPath: 'asset:assets/covers/midnight_analog.jpg',
-      titles: const [
-        'Neon Walkman',
-        'Click Wheel Dreams',
-        'Cassette Rain',
-        'Track 04',
-      ],
-    ),
-    ..._makeAlbumTracks(
-      source: AudioSourceType.local,
-      albumId: 'l2',
-      albumTitle: 'Silver Aluminum',
-      artist: 'Mono Craft',
-      folder: 'Music/Acoustic',
-      primary: const Color(0xFF374151),
-      secondary: const Color(0xFFD1D5DB),
-      artworkPath: 'asset:assets/covers/silver_aluminum.jpg',
-      titles: const ['Brushed Metal', '01:45 AM', 'Headphone Jack'],
-    ),
-    ..._makeAlbumTracks(
-      source: AudioSourceType.local,
-      albumId: 'l3',
-      albumTitle: 'Sunset Drive',
-      artist: 'FM 88.4',
-      folder: 'Music/FM_Tapes',
-      primary: const Color(0xFF9A3412),
-      secondary: const Color(0xFFFB923C),
-      artworkPath: 'asset:assets/covers/sunset_drive.jpg',
-      titles: const ['Coastline', 'Golden Hour', 'Static Glow'],
-    ),
-    ..._makeAlbumTracks(
-      source: AudioSourceType.local,
-      albumId: 'l4',
-      albumTitle: 'Lossless Archive',
-      artist: 'Studio Master',
-      folder: 'Music/HiRes_FLAC',
-      primary: const Color(0xFF065F46),
-      secondary: const Color(0xFF34D399),
-      artworkPath: 'asset:assets/covers/lossless_archive.jpg',
-      titles: const ['FLAC 24bit Test', 'Warm Tube', 'Silent Room'],
-    ),
-  ];
 }
 
 /// 预设音源适配器（用于 Phase 2/3 接入前的独立音源隔离模型与能力边界验证）
@@ -228,38 +171,6 @@ Map<AudioSourceType, AudioSourceAdapter> createDefaultSourceAdapters({
     AudioSourceType.jamendo: jamendo,
     AudioSourceType.internetArchive: archive,
   };
-}
-
-List<TrackModel> _makeAlbumTracks({
-  required AudioSourceType source,
-  required String albumId,
-  required String albumTitle,
-  required String artist,
-  required Color primary,
-  required Color secondary,
-  required List<String> titles,
-  String? folder,
-  String? artworkPath,
-}) {
-  return List.generate(titles.length, (i) {
-    return TrackModel(
-      id: '$albumId-t${i + 1}',
-      sourceType: source,
-      title: titles[i],
-      artist: artist,
-      album: albumTitle,
-      albumId: albumId,
-      trackNumber: i + 1,
-      duration: Duration(seconds: 185 + i * 24),
-      folderPath: folder,
-      artworkPath: artworkPath,
-      coverPrimary: primary,
-      coverSecondary: secondary,
-      lyrics: '[00:00.00]${titles[i]} — $artist\n'
-          '[00:12.00]Click wheel spinning in the night\n'
-          '[00:24.00]Lossless waves in monochrome light',
-    );
-  });
 }
 
 /// 将单曲集合聚合为标准专辑列表

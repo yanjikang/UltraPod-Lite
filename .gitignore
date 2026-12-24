@@ -4,6 +4,10 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+.cache/
+.remotion/
+.workbuddy/
+showcase/
 *.swp
 *.swo
 
