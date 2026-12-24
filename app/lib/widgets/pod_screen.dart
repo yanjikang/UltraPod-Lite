@@ -764,12 +764,17 @@ class _HomeCarouselView extends StatelessWidget {
         ),
         Positioned.fill(
           child: IgnorePointer(
-            child: CustomPaint(
-              painter: _HomeGlassBackdropPainter(
-                primary: album.coverPrimary,
-                secondary: album.coverSecondary,
-                isLight: isLight,
-              ),
+            child: Builder(
+              builder: (_) {
+                final pal = controller.artworkCache.peekPaletteForAlbum(album);
+                return CustomPaint(
+                  painter: _HomeGlassBackdropPainter(
+                    primary: pal.primary,
+                    secondary: pal.secondary,
+                    isLight: isLight,
+                  ),
+                );
+              },
             ),
           ),
         ),
@@ -1469,22 +1474,38 @@ class _RightPreviewPane extends StatelessWidget {
     } else if (page == PodPageType.skinPicker) {
       final skins = controller.skinController.skins;
       final idx = controller.selectedIndex;
-      if (idx >= 0 && idx < skins.length) {
-        final previewSkin = skins[idx];
-        glowColor = previewSkin.highlightBg;
-        inner = _SkinMiniDevicePreview(
-          hostSkin: skin,
-          previewSkin: previewSkin,
-          isActive: previewSkin.id == skin.id,
-        );
-      } else {
+      if (idx == 0) {
         glowColor = skin.accent;
+        final isSysLight =
+            controller.skinController.systemBrightness == Brightness.light;
         inner = _ContextPreviewGlyph(
           skin: skin,
           kind: PodGlyphKind.palette,
-          title: '自定义皮肤',
-          subtitle: '导入 .upskin 皮肤包',
+          title: '跟随系统外观',
+          subtitle: controller.skinController.followSystemAppearance
+              ? (isSysLight ? '已开启 · 当前浅色 (经典白)' : '已开启 · 当前深色 (曜石黑)')
+              : '开启后自动随系统深浅色切换皮肤',
         );
+      } else {
+        final skinIdx = idx - 1;
+        if (skinIdx >= 0 && skinIdx < skins.length) {
+          final previewSkin = skins[skinIdx];
+          glowColor = previewSkin.highlightBg;
+          inner = _SkinMiniDevicePreview(
+            hostSkin: skin,
+            previewSkin: previewSkin,
+            isActive: !controller.skinController.followSystemAppearance &&
+                previewSkin.id == skin.id,
+          );
+        } else {
+          glowColor = skin.accent;
+          inner = _ContextPreviewGlyph(
+            skin: skin,
+            kind: PodGlyphKind.palette,
+            title: '自定义皮肤',
+            subtitle: '导入 .upskin 皮肤包',
+          );
+        }
       }
     } else if (page == PodPageType.musicMenu) {
       final items = controller.currentItems();
@@ -2373,197 +2394,488 @@ class _AlbumFlowView extends StatelessWidget {
       for (var i = startIdx; i <= endIdx; i++) i,
     ]..sort((a, b) => (b - focusIdx).abs().compareTo((a - focusIdx).abs()));
 
-    return Column(
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        // 顶部紧凑计数与快捷检索过滤胶囊栏
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-          child: Row(
-            children: [
-              Text(
-                '${focusIdx + 1} / ${albums.length}',
-                style: TextStyle(
-                  color: skin.secondaryText,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const Spacer(),
-              if (filterText.isNotEmpty) ...[
-                GestureDetector(
-                  onTap: () => controller.setAlbumFlowFilter(''),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: skin.accent.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: skin.accent.withValues(alpha: 0.5),
-                        width: 0.8,
+        // 全舞台封面感知流体背景（随当前聚焦专辑真实封面像素色板实时流动变色）
+        Positioned.fill(
+          child: IgnorePointer(
+            child: _AlbumFlowFluidBackdrop(
+              key: const ValueKey('album-flow-ambient-glow'),
+              album: focused,
+              albumIndex: focusIdx,
+              isPlaying: controller.isPlaying,
+              skin: skin,
+              cacheManager: controller.artworkCache,
+            ),
+          ),
+        ),
+        Column(
+          children: [
+            // 顶部紧凑计数与快捷检索过滤胶囊栏
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+              child: Row(
+                children: [
+                  Text(
+                    '${focusIdx + 1} / ${albums.length}',
+                    style: TextStyle(
+                      color: skin.secondaryText,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (filterText.isNotEmpty) ...[
+                    GestureDetector(
+                      onTap: () => controller.setAlbumFlowFilter(''),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: skin.accent.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: skin.accent.withValues(alpha: 0.5),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Text(
+                          '筛选: $filterText ✕',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: skin.accent,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                     ),
-                    child: Text(
-                      '筛选: $filterText ✕',
+                    const SizedBox(width: 6),
+                  ],
+                  GestureDetector(
+                    onTap: controller.openAlbumFlowFilterInput,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: skin.statusBarBg.withValues(alpha: 0.82),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: skin.divider, width: 0.8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.search_rounded,
+                              size: 11, color: skin.primaryText),
+                          const SizedBox(width: 3),
+                          Text(
+                            '检索',
+                            style: TextStyle(
+                              color: skin.primaryText,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // 中央自适应大尺寸 3D 透视封面流 / 180° 翻转曲目背面舞台
+            Expanded(
+              child: isFlipped
+                  ? _AlbumFlowFlippedBackCard(
+                      key: ValueKey('flipped-${focused.id}'),
+                      skin: skin,
+                      controller: controller,
+                      album: focused,
+                    )
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final cardSize = math
+                            .min(
+                              constraints.maxWidth * 0.58,
+                              constraints.maxHeight * 0.78,
+                            )
+                            .clamp(148.0, 236.0);
+                        final baseStep = cardSize * 0.54;
+                        final outerStep = cardSize * 0.34;
+                        final focusedPalette =
+                            controller.artworkCache.peekPaletteForAlbum(focused);
+
+                        return Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            ...visibleIndices.map((i) {
+                              final album = albums[i];
+                              final delta = i - focusIdx;
+                              final absDelta = delta.abs();
+                              final sign =
+                                  delta == 0 ? 0.0 : (delta > 0 ? 1.0 : -1.0);
+                              final offsetX = delta == 0
+                                  ? 0.0
+                                  : sign * (baseStep + (absDelta - 1) * outerStep);
+                              final scale = delta == 0
+                                  ? 1.0
+                                  : math.max(0.56, 0.78 - (absDelta - 1) * 0.11);
+                              final rotY = delta == 0
+                                  ? 0.0
+                                  : (delta > 0 ? -0.62 : 0.62);
+                              final opacity = delta == 0
+                                  ? 1.0
+                                  : math.max(0.24, 0.88 - absDelta * 0.24);
+
+                              return AnimatedContainer(
+                                key: ValueKey('cf-card-${album.id}'),
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                transform: Matrix4.identity()
+                                  ..setEntry(3, 2, 0.0020)
+                                  ..translateByDouble(
+                                    offsetX,
+                                    delta == 0 ? -2.0 : 6.0,
+                                    -absDelta * 44.0,
+                                    1.0,
+                                  )
+                                  ..rotateY(rotY)
+                                  ..scaleByDouble(scale, scale, 1.0, 1.0),
+                                transformAlignment: Alignment.center,
+                                child: RepaintBoundary(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () =>
+                                        controller.selectAlbumFlowIndex(i),
+                                    child: Opacity(
+                                      opacity: opacity,
+                                      child: _CoverFlowCardWithReflection(
+                                        album: album,
+                                        size: cardSize,
+                                        skin: skin,
+                                        cacheManager: controller.artworkCache,
+                                        isFocused: delta == 0,
+                                        ambientGlowColor: delta == 0
+                                            ? focusedPalette.primary
+                                            : null,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+            // 底部聚焦专辑标题与操作指引
+            if (!isFlipped)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10, left: 16, right: 16),
+                child: Column(
+                  children: [
+                    Text(
+                      focused.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: skin.accent,
-                        fontSize: 9.5,
+                        color: skin.primaryText,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              GestureDetector(
-                onTap: controller.openAlbumFlowFilterInput,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: skin.statusBarBg,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: skin.divider, width: 0.8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.search_rounded, size: 11, color: skin.primaryText),
-                      const SizedBox(width: 3),
-                      Text(
-                        '检索',
-                        style: TextStyle(
-                          color: skin.primaryText,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        // 中央 3D 透视封面流 / 180° 翻转曲目背面舞台（底层叠加聚焦专辑主色环境弥散光晕）
-        Expanded(
-          child: isFlipped
-              ? _AlbumFlowFlippedBackCard(
-                  key: ValueKey('flipped-${focused.id}'),
-                  skin: skin,
-                  controller: controller,
-                  album: focused,
-                )
-              : Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: AnimatedContainer(
-                          key: const ValueKey('album-flow-ambient-glow'),
-                          duration: const Duration(milliseconds: 320),
-                          curve: Curves.easeOut,
-                          decoration: BoxDecoration(
-                            gradient: RadialGradient(
-                              center: const Alignment(0.0, -0.06),
-                              radius: 0.78,
-                              colors: [
-                                focused.coverPrimary.withValues(alpha: 0.24),
-                                focused.coverSecondary.withValues(alpha: 0.11),
-                                skin.screenBg.withValues(alpha: 0.0),
-                              ],
-                              stops: const [0.0, 0.48, 1.0],
-                            ),
-                          ),
-                        ),
-                      ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${focused.artist} · ${focused.year} · 点封面或中心键翻转选曲',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: skin.secondaryText, fontSize: 10.5),
                     ),
-                    ...visibleIndices.map((i) {
-                      final album = albums[i];
-                      final delta = i - focusIdx;
-                      final absDelta = delta.abs();
-                      final sign = delta == 0 ? 0.0 : (delta > 0 ? 1.0 : -1.0);
-                      final offsetX = delta == 0
-                          ? 0.0
-                          : sign * (66.0 + (absDelta - 1) * 44.0);
-                      final scale = delta == 0
-                          ? 1.0
-                          : math.max(0.58, 0.76 - (absDelta - 1) * 0.10);
-                      final rotY = delta == 0 ? 0.0 : (delta > 0 ? -0.72 : 0.72);
-                      final opacity = delta == 0
-                          ? 1.0
-                          : math.max(0.22, 0.88 - absDelta * 0.24);
-
-                      return AnimatedContainer(
-                        key: ValueKey('cf-card-${album.id}'),
-                        duration: const Duration(milliseconds: 210),
-                        curve: Curves.easeOutCubic,
-                        transform: Matrix4.identity()
-                          ..setEntry(3, 2, 0.0024)
-                          ..translateByDouble(
-                            offsetX,
-                            delta == 0 ? -4.0 : 4.0,
-                            -absDelta * 46.0,
-                            1.0,
-                          )
-                          ..rotateY(rotY)
-                          ..scaleByDouble(scale, scale, 1.0, 1.0),
-                        transformAlignment: Alignment.center,
-                        child: RepaintBoundary(
-                          child: Opacity(
-                            opacity: opacity,
-                            child: _CoverFlowCardWithReflection(
-                              album: album,
-                              size: 116,
-                              skin: skin,
-                              cacheManager: controller.artworkCache,
-                              isFocused: delta == 0,
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
                   ],
                 ),
+              ),
+          ],
         ),
-        // 底部聚焦专辑标题与操作指引
-        if (!isFlipped)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10, left: 16, right: 16),
-            child: Column(
-              children: [
-                Text(
-                  focused.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: skin.primaryText,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${focused.artist} · ${focused.year} · 中心键翻转选曲',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: skin.secondaryText, fontSize: 10.5),
-                ),
-              ],
-            ),
-          ),
       ],
     );
   }
 }
 
-/// 带经典底部镜面微倒影的 3D Cover Flow 单张封面卡片
+/// 专辑封面流专属「封面感知流体背景」：
+/// 结合真实封面高半径模糊色场与 3 层随真实封面像素色板平滑变形的液态光波，兼顾曜石黑与经典白皮肤可读性
+class _AlbumFlowFluidBackdrop extends StatefulWidget {
+  final AlbumModel album;
+  final int albumIndex;
+  final bool isPlaying;
+  final SkinModel skin;
+  final ArtworkCacheManager cacheManager;
+
+  const _AlbumFlowFluidBackdrop({
+    super.key,
+    required this.album,
+    required this.albumIndex,
+    required this.isPlaying,
+    required this.skin,
+    required this.cacheManager,
+  });
+
+  @override
+  State<_AlbumFlowFluidBackdrop> createState() =>
+      _AlbumFlowFluidBackdropState();
+}
+
+class _AlbumFlowFluidBackdropState extends State<_AlbumFlowFluidBackdrop>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _flowCtrl;
+  Uint8List? _coverBytes;
+  late CoverFluidPalette _fromPalette;
+  late CoverFluidPalette _targetPalette;
+  double _paletteLerp = 1.0;
+  double _fromSwirl = 0.0;
+  double _targetSwirl = 0.0;
+  String? _activeKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _flowCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 14),
+    );
+    if (widget.isPlaying) {
+      _flowCtrl.repeat();
+    }
+    final initial = widget.cacheManager.peekPaletteForAlbum(widget.album);
+    _fromPalette = initial;
+    _targetPalette = initial;
+    _fromSwirl = widget.albumIndex * 0.92;
+    _targetSwirl = _fromSwirl;
+    _syncAlbum();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AlbumFlowFluidBackdrop oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying && !_flowCtrl.isAnimating) {
+      _flowCtrl.repeat();
+    } else if (!widget.isPlaying && _flowCtrl.isAnimating) {
+      _flowCtrl.stop(canceled: false);
+    }
+    final nextKey = ArtworkCacheManager.cacheKeyForAlbum(widget.album);
+    if (nextKey != _activeKey ||
+        oldWidget.album.id != widget.album.id ||
+        oldWidget.albumIndex != widget.albumIndex) {
+      _fromSwirl =
+          _fromSwirl + (_targetSwirl - _fromSwirl) * _paletteLerp;
+      _targetSwirl = widget.albumIndex * 0.92;
+      _syncAlbum();
+    }
+  }
+
+  void _transitionToPalette(CoverFluidPalette next) {
+    if (next == _targetPalette) return;
+    _fromPalette = CoverFluidPalette.lerp(
+      _fromPalette,
+      _targetPalette,
+      _paletteLerp,
+    );
+    _targetPalette = next;
+    _paletteLerp = 0.0;
+  }
+
+  void _syncAlbum() {
+    _activeKey = ArtworkCacheManager.cacheKeyForAlbum(widget.album);
+    final peekedPalette = widget.cacheManager.peekPaletteForAlbum(widget.album);
+    _transitionToPalette(peekedPalette);
+    _coverBytes = widget.cacheManager.peekMemoryForAlbum(widget.album);
+
+    final expectedKey = _activeKey;
+    if (expectedKey == null) return;
+    if (_coverBytes == null) {
+      widget.cacheManager.resolveAlbumArtwork(widget.album).then((loaded) {
+        if (!mounted || _activeKey != expectedKey) return;
+        if (loaded != null && loaded.isNotEmpty) {
+          setState(() => _coverBytes = loaded);
+        }
+      });
+    }
+    widget.cacheManager.resolvePaletteForAlbum(widget.album).then((resolved) {
+      if (!mounted || _activeKey != expectedKey) return;
+      if (resolved != _targetPalette) {
+        setState(() => _transitionToPalette(resolved));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _flowCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isLight = widget.skin.screenBg.computeLuminance() > 0.5;
+    final bytes = _coverBytes;
+
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(
+        'fluid-pal-${widget.albumIndex}-${_targetPalette.primary.toARGB32()}-${_targetPalette.secondary.toARGB32()}',
+      ),
+      tween: Tween<double>(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 620),
+      curve: Curves.easeOutCubic,
+      builder: (context, palT, _) {
+        _paletteLerp = palT;
+        final livePalette = CoverFluidPalette.lerp(
+          _fromPalette,
+          _targetPalette,
+          palT,
+        );
+        final swirlPhase = _fromSwirl + (_targetSwirl - _fromSwirl) * palT;
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            // 1. 真实专辑封面超柔模糊背景层（切换专辑时平滑交叉淡入淡出）
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 420),
+              child: (bytes != null && bytes.isNotEmpty)
+                  ? Opacity(
+                      key: ValueKey('fluid-img-${_activeKey ?? widget.album.id}'),
+                      opacity: isLight ? 0.24 : 0.44,
+                      child: Transform.scale(
+                        scale: 1.32,
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(sigmaX: 46, sigmaY: 46),
+                          child: Image.memory(
+                            bytes,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                          ),
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(key: ValueKey('fluid-img-empty')),
+            ),
+            // 2. 随真实封面色板与转盘切换实时律动的 3 层有机流体光波
+            RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _flowCtrl,
+                builder: (context, _) => CustomPaint(
+                  painter: _CoverFluidMeshPainter(
+                    palette: livePalette,
+                    phase: swirlPhase + _flowCtrl.value * 2 * math.pi,
+                    isLight: isLight,
+                  ),
+                ),
+              ),
+            ),
+            // 3. 上下柔边暗角/融合罩，确保顶部计数与底部专辑名高对比清晰可读
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    widget.skin.screenBg.withValues(alpha: isLight ? 0.52 : 0.46),
+                    widget.skin.screenBg.withValues(alpha: 0.0),
+                    widget.skin.screenBg.withValues(alpha: 0.0),
+                    widget.skin.screenBg.withValues(alpha: isLight ? 0.78 : 0.76),
+                  ],
+                  stops: const [0.0, 0.22, 0.74, 1.0],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// 三层有机液态色场画笔（主色 / 互补副色 / 柔光点缀色在画布中缓慢流动交融）
+class _CoverFluidMeshPainter extends CustomPainter {
+  final CoverFluidPalette palette;
+  final double phase;
+  final bool isLight;
+
+  const _CoverFluidMeshPainter({
+    required this.palette,
+    required this.phase,
+    required this.isLight,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final maxR = math.max(w, h) * 0.72;
+
+    void fluidOrb(Offset center, double radius, Color color, double alpha) {
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              color.withValues(alpha: alpha),
+              color.withValues(alpha: alpha * 0.42),
+              color.withValues(alpha: 0.0),
+            ],
+            stops: const [0.0, 0.50, 1.0],
+          ).createShader(Rect.fromCircle(center: center, radius: radius)),
+      );
+    }
+
+    fluidOrb(
+      Offset(
+        w * (0.28 + 0.18 * math.sin(phase)),
+        h * (0.34 + 0.14 * math.cos(phase * 0.85)),
+      ),
+      maxR * 0.92,
+      palette.primary,
+      isLight ? 0.30 : 0.48,
+    );
+    fluidOrb(
+      Offset(
+        w * (0.74 + 0.17 * math.cos(phase * 0.9 + 0.8)),
+        h * (0.58 + 0.16 * math.sin(phase * 0.75)),
+      ),
+      maxR * 0.88,
+      palette.secondary,
+      isLight ? 0.26 : 0.42,
+    );
+    fluidOrb(
+      Offset(
+        w * (0.50 + 0.22 * math.sin(phase * 0.65 + 2.1)),
+        h * (0.44 + 0.15 * math.cos(phase * 1.1)),
+      ),
+      maxR * 0.64,
+      palette.accent,
+      isLight ? 0.20 : 0.30,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CoverFluidMeshPainter oldDelegate) {
+    return oldDelegate.phase != phase ||
+        oldDelegate.palette != palette ||
+        oldDelegate.isLight != isLight;
+  }
+}
+
+/// 带经典底部镜面微倒影与真实封面染色投影的 3D Cover Flow 单张封面卡片
 class _CoverFlowCardWithReflection extends StatelessWidget {
   final AlbumModel album;
   final double size;
   final SkinModel skin;
   final ArtworkCacheManager cacheManager;
   final bool isFocused;
+  final Color? ambientGlowColor;
 
   const _CoverFlowCardWithReflection({
     required this.album,
@@ -2571,30 +2883,62 @@ class _CoverFlowCardWithReflection extends StatelessWidget {
     required this.skin,
     required this.cacheManager,
     required this.isFocused,
+    this.ambientGlowColor,
   });
 
   @override
   Widget build(BuildContext context) {
+    final palette = cacheManager.peekPaletteForAlbum(album);
+    final glow = ambientGlowColor ?? palette.primary;
+    final isLight = skin.screenBg.computeLuminance() > 0.5;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _AlbumArtBox(
-          album: album,
-          size: size,
-          cacheManager: cacheManager,
-        ),
-        const SizedBox(height: 3),
-        // 经典 Cover Flow 地面渐变倒影条
-        Container(
-          width: size * 0.94,
-          height: 14,
+        DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: isFocused
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isLight ? 0.18 : 0.48),
+                      blurRadius: 28,
+                      offset: const Offset(0, 14),
+                      spreadRadius: -4,
+                    ),
+                    BoxShadow(
+                      color: glow.withValues(alpha: isLight ? 0.28 : 0.40),
+                      blurRadius: 34,
+                      offset: const Offset(0, 10),
+                      spreadRadius: -6,
+                    ),
+                  ]
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isLight ? 0.10 : 0.28),
+                      blurRadius: 14,
+                      offset: const Offset(0, 8),
+                      spreadRadius: -4,
+                    ),
+                  ],
+          ),
+          child: _AlbumArtBox(
+            album: album,
+            size: size,
+            cacheManager: cacheManager,
+          ),
+        ),
+        const SizedBox(height: 5),
+        // 经典 Cover Flow 地面渐变倒影条（随真实封面色板染色）
+        Container(
+          width: size * 0.90,
+          height: 16,
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
-                album.coverSecondary.withValues(alpha: isFocused ? 0.26 : 0.14),
+                palette.secondary.withValues(alpha: isFocused ? 0.34 : 0.14),
                 skin.screenBg.withValues(alpha: 0.0),
               ],
             ),
@@ -2688,7 +3032,7 @@ class _AlbumFlowFlippedBackCardState extends State<_AlbumFlowFlippedBackCard> {
               : Center(
                   child: _AlbumArtBox(
                     album: album,
-                    size: 126,
+                    size: 184,
                     cacheManager: widget.controller.artworkCache,
                   ),
                 ),
@@ -2955,41 +3299,46 @@ class _NowPlayingViewState extends State<_NowPlayingView>
               ),
             ),
           ),
-          // 底部融合渐变遮罩（全屏态改用专辑深色融合底，避免经典白皮肤下出现惨白灰雾）
+          // 底部融合渐变遮罩（全屏态改用当前专辑真实提取主色深色融合底，避免经典白皮肤下出现惨白灰雾）
           Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: isFullCover
-                      ? [
-                          Colors.black.withValues(alpha: 0.16),
-                          Colors.transparent,
-                          (Color.lerp(
-                                    album.coverPrimary,
-                                    const Color(0xFF090B10),
-                                    0.66,
-                                  ) ??
-                                  const Color(0xFF090B10))
-                              .withValues(alpha: 0.42),
-                          (Color.lerp(
-                                    album.coverPrimary,
-                                    const Color(0xFF090B10),
-                                    0.72,
-                                  ) ??
-                                  const Color(0xFF090B10))
-                              .withValues(alpha: 0.80),
-                        ]
-                      : [
-                          skin.screenBezel.withValues(alpha: 0.16),
-                          skin.screenBezel.withValues(alpha: 0.0),
-                          skin.screenBezel.withValues(alpha: 0.50),
-                          skin.screenBezel.withValues(alpha: 0.86),
-                        ],
-                  stops: const [0.0, 0.36, 0.66, 1.0],
-                ),
-              ),
+            child: Builder(
+              builder: (_) {
+                final pal = controller.artworkCache.peekPaletteForAlbum(album);
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: isFullCover
+                          ? [
+                              Colors.black.withValues(alpha: 0.16),
+                              Colors.transparent,
+                              (Color.lerp(
+                                        pal.primary,
+                                        const Color(0xFF090B10),
+                                        0.66,
+                                      ) ??
+                                      const Color(0xFF090B10))
+                                  .withValues(alpha: 0.42),
+                              (Color.lerp(
+                                        pal.primary,
+                                        const Color(0xFF090B10),
+                                        0.72,
+                                      ) ??
+                                      const Color(0xFF090B10))
+                                  .withValues(alpha: 0.80),
+                            ]
+                          : [
+                              skin.screenBezel.withValues(alpha: 0.16),
+                              skin.screenBezel.withValues(alpha: 0.0),
+                              skin.screenBezel.withValues(alpha: 0.50),
+                              skin.screenBezel.withValues(alpha: 0.86),
+                            ],
+                      stops: const [0.0, 0.36, 0.66, 1.0],
+                    ),
+                  ),
+                );
+              },
             ),
           ),
           // LRC 同步歌词浮层（按第 1 次中心键切换）

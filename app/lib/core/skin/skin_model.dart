@@ -210,14 +210,21 @@ class SkinModel {
 
 /// 皮肤管理器：负责加载预装皮肤、动态导入 `.upskin` (ZIP) 包及持久化
 class SkinController extends ChangeNotifier {
+  static const String darkBuiltinSkinId = 'ultrapod-obsidian-black';
+  static const String lightBuiltinSkinId = 'ultrapod-classic-white';
+
   final List<SkinModel> _skins = [SkinModel.fallbackObsidian];
   int _activeIndex = 0;
   String? _preferredSkinId;
+  bool _followSystemAppearance = false;
+  Brightness _systemBrightness = Brightness.dark;
   bool _hardwareFullScreenMode = false;
   String? _lastImportMessage;
 
   List<SkinModel> get skins => List.unmodifiable(_skins);
   SkinModel get current => _skins[_activeIndex.clamp(0, _skins.length - 1)];
+  bool get followSystemAppearance => _followSystemAppearance;
+  Brightness get systemBrightness => _systemBrightness;
   bool get hardwareFullScreenMode => _hardwareFullScreenMode;
   String? get lastImportMessage => _lastImportMessage;
 
@@ -252,7 +259,9 @@ class SkinController extends ChangeNotifier {
         }
       }
     }
-    if (_preferredSkinId != null) {
+    if (_followSystemAppearance) {
+      _applySystemAppearanceLocked();
+    } else if (_preferredSkinId != null) {
       final idx = _skins.indexWhere((s) => s.id == _preferredSkinId);
       if (idx >= 0) {
         _activeIndex = idx;
@@ -261,11 +270,56 @@ class SkinController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _applySystemAppearanceLocked() {
+    final targetId = _systemBrightness == Brightness.light
+        ? lightBuiltinSkinId
+        : darkBuiltinSkinId;
+    var idx = _skins.indexWhere((s) => s.id == targetId);
+    if (idx < 0) {
+      final wantLight = _systemBrightness == Brightness.light;
+      idx = _skins.indexWhere(
+        (s) => (s.screenBg.computeLuminance() > 0.5) == wantLight,
+      );
+    }
+    if (idx >= 0 && idx != _activeIndex) {
+      _activeIndex = idx;
+      _preferredSkinId = _skins[idx].id;
+      return true;
+    }
+    return false;
+  }
+
+  /// 开启或关闭「跟随系统外观（浅色自动经典白 / 深色自动曜石黑）」
+  void setFollowSystemAppearance(bool enabled) {
+    final changedFlag = _followSystemAppearance != enabled;
+    _followSystemAppearance = enabled;
+    final changedSkin = enabled ? _applySystemAppearanceLocked() : false;
+    if (changedFlag || changedSkin) {
+      notifyListeners();
+    }
+  }
+
+  void toggleFollowSystemAppearance() =>
+      setFollowSystemAppearance(!_followSystemAppearance);
+
+  /// 响应系统明暗外观实时切换（iOS / Android / 桌面系统深浅色变化）
+  void updateSystemBrightness(Brightness brightness) {
+    if (_systemBrightness == brightness && !_followSystemAppearance) return;
+    _systemBrightness = brightness;
+    if (_followSystemAppearance && _applySystemAppearanceLocked()) {
+      notifyListeners();
+    }
+  }
+
   void selectSkin(int index) {
-    if (index >= 0 && index < _skins.length && index != _activeIndex) {
+    if (index >= 0 && index < _skins.length) {
+      final changed = index != _activeIndex || _followSystemAppearance;
+      _followSystemAppearance = false;
       _activeIndex = index;
       _preferredSkinId = _skins[index].id;
-      notifyListeners();
+      if (changed) {
+        notifyListeners();
+      }
     }
   }
 

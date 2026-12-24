@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' show Brightness, Color;
+import 'package:flutter/painting.dart' show HSLColor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:ultrapod_lite/core/audio/audio_contracts.dart';
@@ -447,5 +450,73 @@ void main() {
     pod2.dispose();
     skin2.dispose();
     bus2.dispose();
+  });
+
+  test('ArtworkCacheManager.extractPaletteFromRgba extracts vivid cover colors for fluid backdrop', () {
+    // 合成 64 像素测试图：70% 深海蓝 + 30% 琥珀金
+    final rgba = Uint8List(64 * 4);
+    for (var i = 0; i < 64; i++) {
+      final offset = i * 4;
+      if (i < 45) {
+        rgba[offset] = 28;
+        rgba[offset + 1] = 116;
+        rgba[offset + 2] = 224;
+        rgba[offset + 3] = 255;
+      } else {
+        rgba[offset] = 238;
+        rgba[offset + 1] = 176;
+        rgba[offset + 2] = 42;
+        rgba[offset + 3] = 255;
+      }
+    }
+    const fallback = CoverFluidPalette(
+      primary: Color(0xFFC20C0C),
+      secondary: Color(0xFFF29191),
+      accent: Color(0xFFFF5630),
+    );
+    final extracted = ArtworkCacheManager.extractPaletteFromRgba(
+      rgba,
+      fallback: fallback,
+    );
+    final primaryHue = HSLColor.fromColor(extracted.primary).hue;
+    final secondaryHue = HSLColor.fromColor(extracted.secondary).hue;
+    // 主色应落在蓝色区间（195°~235°），副色应落在金橙色区间（25°~60°）
+    expect(primaryHue, inInclusiveRange(190.0, 240.0));
+    expect(secondaryHue, inInclusiveRange(20.0, 65.0));
+  });
+
+  test('SkinController follows system light/dark appearance and persists preference', () async {
+    final store = LocalLibraryStore.inMemory();
+    final mock = _MockRelayHttpClient();
+    final bus = PodInputBus();
+    final skin = SkinController();
+    await skin.importSampleUpskin(persist: false);
+
+    final pod = PodController(
+      inputBus: bus,
+      skinController: skin,
+      libraryStore: store,
+      neteaseAdapter: _adapter(AudioSourceType.netease, store, mock),
+      qqMusicAdapter: _adapter(AudioSourceType.qqMusic, store, mock),
+      playerEngine: SimulatedPlayerEngine(enableTicker: false),
+    );
+    await pod.ready;
+
+    skin.updateSystemBrightness(Brightness.light);
+    skin.setFollowSystemAppearance(true);
+    expect(skin.followSystemAppearance, isTrue);
+    expect(skin.systemBrightness, Brightness.light);
+
+    // 切回系统深色后自动切回深色皮肤
+    skin.updateSystemBrightness(Brightness.dark);
+    expect(skin.current.id, SkinModel.fallbackObsidian.id);
+
+    // 手动选择皮肤自动关闭跟随系统
+    skin.selectSkin(0);
+    expect(skin.followSystemAppearance, isFalse);
+
+    pod.dispose();
+    skin.dispose();
+    bus.dispose();
   });
 }

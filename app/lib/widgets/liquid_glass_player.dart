@@ -65,8 +65,12 @@ class LiquidGlassMiniPlayer extends StatelessWidget {
     final dialSize = height - (isLarge ? 22.0 : 20.0);
     final clampedProg = progress.clamp(0.0, 1.0);
 
-    final tintPrimary = album?.coverPrimary ?? skin.accent;
-    final tintSecondary = album?.coverSecondary ?? skin.highlightBg;
+    final effectivePalette = album != null
+        ? (cacheManager ?? ArtworkCacheManager.instance)
+            .peekPaletteForAlbum(album!)
+        : null;
+    final tintPrimary = effectivePalette?.primary ?? skin.accent;
+    final tintSecondary = effectivePalette?.secondary ?? skin.highlightBg;
     final glowAccent =
         Color.lerp(tintPrimary, skin.accent, 0.42) ?? skin.accent;
     final fgPrimary = isLight ? skin.primaryText : const Color(0xFFF8F9FC);
@@ -1017,6 +1021,7 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
   static final MotionArtworkManager _defaultManager = MotionArtworkManager();
   late final AnimationController _motionCtrl;
   Uint8List? _resolvedBytes;
+  CoverFluidPalette? _resolvedPalette;
   String? _activeKey;
 
   @override
@@ -1050,18 +1055,27 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
   void _syncOrLoadArtwork() {
     final manager = widget.cacheManager ?? ArtworkCacheManager.instance;
     _activeKey = ArtworkCacheManager.cacheKeyForAlbum(widget.album);
+    _resolvedPalette = manager.peekPaletteForAlbum(widget.album);
     final immediate = manager.peekMemoryForAlbum(widget.album);
     if (immediate != null && immediate.isNotEmpty) {
       _resolvedBytes = immediate;
-      return;
+    } else {
+      _resolvedBytes = null;
     }
-    _resolvedBytes = null;
     final expectedKey = _activeKey;
     if (expectedKey == null) return;
-    manager.resolveAlbumArtwork(widget.album).then((loaded) {
+    if (_resolvedBytes == null) {
+      manager.resolveAlbumArtwork(widget.album).then((loaded) {
+        if (!mounted || _activeKey != expectedKey) return;
+        if (loaded != null && loaded.isNotEmpty) {
+          setState(() => _resolvedBytes = loaded);
+        }
+      });
+    }
+    manager.resolvePaletteForAlbum(widget.album).then((palette) {
       if (!mounted || _activeKey != expectedKey) return;
-      if (loaded != null && loaded.isNotEmpty) {
-        setState(() => _resolvedBytes = loaded);
+      if (palette != _resolvedPalette) {
+        setState(() => _resolvedPalette = palette);
       }
     });
   }
@@ -1075,13 +1089,14 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
   Widget _buildTier3Fallback(double t) {
     final album = widget.album;
     final bytes = _resolvedBytes;
+    final palette = _resolvedPalette ?? CoverFluidPalette.fromAlbum(album);
     final kbScale = widget.isPlaying ? (1.02 + 0.04 * math.sin(t)) : 1.0;
     final kbX = widget.isPlaying ? 0.018 * math.sin(t * 0.7) : 0.0;
     final kbY = widget.isPlaying ? 0.016 * math.cos(t * 0.9) : 0.0;
 
     if (bytes != null && bytes.isNotEmpty) {
-      // Apple Music 级全屏构图：大幅丝绒流体模糊背景 + 无边框大封面 + 播停呼吸缩放
-      final deepTint = Color.lerp(album.coverPrimary, const Color(0xFF0A0D14), 0.58) ??
+      // Apple Music 级全屏构图：大幅丝绒流体模糊背景 + 随封面真实色板流动的三色液态光场 + 播停呼吸缩放
+      final deepTint = Color.lerp(palette.primary, const Color(0xFF0A0D14), 0.56) ??
           const Color(0xFF0A0D14);
       return Stack(
         fit: StackFit.expand,
@@ -1100,18 +1115,18 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
               ),
             ),
           ),
-          // 流动液态双色弥散光（避免原图过暗或过白时发灰发脏）
+          // 随真实封面色板流动的液态三色弥散光
           IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: RadialGradient(
                   center: Alignment(
-                    0.45 * math.sin(t * 0.8),
+                    0.48 * math.sin(t * 0.8),
                     -0.38 + 0.28 * math.cos(t * 0.7),
                   ),
                   radius: 1.15,
                   colors: [
-                    album.coverSecondary.withValues(alpha: 0.28),
+                    palette.secondary.withValues(alpha: 0.34),
                     Colors.transparent,
                   ],
                 ),
@@ -1123,12 +1138,29 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
               decoration: BoxDecoration(
                 gradient: RadialGradient(
                   center: Alignment(
-                    -0.42 * math.cos(t * 0.9),
+                    -0.44 * math.cos(t * 0.9),
                     0.52 + 0.22 * math.sin(t * 0.6),
                   ),
                   radius: 1.2,
                   colors: [
-                    album.coverPrimary.withValues(alpha: 0.34),
+                    palette.primary.withValues(alpha: 0.40),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            ),
+          ),
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(
+                    0.32 * math.cos(t * 0.65 + 1.4),
+                    0.06 + 0.30 * math.sin(t * 0.85),
+                  ),
+                  radius: 0.95,
+                  colors: [
+                    palette.accent.withValues(alpha: 0.24),
                     Colors.transparent,
                   ],
                 ),
@@ -1161,7 +1193,7 @@ class _DynamicMotionArtworkState extends State<DynamicMotionArtwork>
                             spreadRadius: -4,
                           ),
                           BoxShadow(
-                            color: album.coverPrimary.withValues(alpha: 0.30),
+                            color: palette.primary.withValues(alpha: 0.34),
                             blurRadius: 34,
                             offset: const Offset(0, 12),
                             spreadRadius: -8,

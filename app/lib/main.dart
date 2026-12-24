@@ -22,7 +22,8 @@ class UltraPodLiteApp extends StatefulWidget {
   State<UltraPodLiteApp> createState() => _UltraPodLiteAppState();
 }
 
-class _UltraPodLiteAppState extends State<UltraPodLiteApp> {
+class _UltraPodLiteAppState extends State<UltraPodLiteApp>
+    with WidgetsBindingObserver {
   final PodInputBus _inputBus = PodInputBus();
   final SkinController _skinController = SkinController();
   late final PodController _podController;
@@ -31,6 +32,10 @@ class _UltraPodLiteAppState extends State<UltraPodLiteApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _skinController.updateSystemBrightness(
+      WidgetsBinding.instance.platformDispatcher.platformBrightness,
+    );
     final audioEngine = JustAudioPlayerEngine();
     audioEngine.initAudioService();
     _podController = PodController(
@@ -42,7 +47,15 @@ class _UltraPodLiteAppState extends State<UltraPodLiteApp> {
   }
 
   @override
+  void didChangePlatformBrightness() {
+    _skinController.updateSystemBrightness(
+      WidgetsBinding.instance.platformDispatcher.platformBrightness,
+    );
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _podController.dispose();
     _skinController.dispose();
     _inputBus.dispose();

@@ -490,6 +490,7 @@ class PodController extends ChangeNotifier {
     try {
       final payload = jsonEncode({
         'skinId': skinController.current.id,
+        'followSystemAppearance': skinController.followSystemAppearance,
         'hardwareFullScreenMode': skinController.hardwareFullScreenMode,
         'activeSource': _activeSource.name,
       });
@@ -505,6 +506,10 @@ class PodController extends ChangeNotifier {
       final savedSkinId = map['skinId'] as String?;
       if (savedSkinId != null && savedSkinId.isNotEmpty) {
         skinController.selectSkinById(savedSkinId);
+      }
+      final followSys = map['followSystemAppearance'];
+      if (followSys is bool) {
+        skinController.setFollowSystemAppearance(followSys);
       }
       final hw = map['hardwareFullScreenMode'];
       if (hw is bool) {
@@ -1523,6 +1528,21 @@ class PodController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 触屏/鼠标直选 Album Flow 指定专辑（点击两侧卡片平滑聚焦，点击当前聚焦卡片经统一输入总线翻转）
+  void selectAlbumFlowIndex(int index) {
+    final visible = filteredAlbumFlowAlbums;
+    if (visible.isEmpty) return;
+    final clamped = index.clamp(0, visible.length - 1);
+    if (clamped == albumFlowIndex && !_albumFlowFlipped) {
+      inputBus.emit(PodInputAction.select);
+      return;
+    }
+    _albumFlowIndexBySource[_activeSource] = clamped;
+    _albumFlowFlipped = false;
+    _albumFlowBackSelectedIndex = 0;
+    notifyListeners();
+  }
+
   /// Album Flow 翻转背面后的盲操菜单列表（曲目直接点播 + 快捷检索过滤）
   List<PodMenuItem> albumFlowBackItems(AlbumModel album) {
     final trackItems = List.generate(album.tracks.length, (i) {
@@ -2262,7 +2282,9 @@ class PodController extends ChangeNotifier {
         return [
           PodMenuItem(
             title: '皮肤与外观',
-            trailing: skinController.current.name.split(' ').first,
+            trailing: skinController.followSystemAppearance
+                ? '跟随系统'
+                : skinController.current.name.split(' ').first,
             onSelect: () => _push(PodPageType.skinPicker, '皮肤与外观'),
           ),
           PodMenuItem(
@@ -2924,7 +2946,8 @@ class PodController extends ChangeNotifier {
       case PodPageType.skinPicker:
         final skinItems = List.generate(skinController.skins.length, (i) {
           final s = skinController.skins[i];
-          final active = s.id == skinController.current.id;
+          final active =
+              !skinController.followSystemAppearance && s.id == skinController.current.id;
           return PodMenuItem(
             title: s.name,
             trailing: active ? '✓' : (s.isBuiltin ? '' : 'ZIP'),
@@ -2937,6 +2960,20 @@ class PodController extends ChangeNotifier {
           );
         });
         return [
+          PodMenuItem(
+            title: '跟随系统外观 (浅/深)',
+            trailing: skinController.followSystemAppearance
+                ? (skinController.systemBrightness == Brightness.light
+                    ? '✓ 浅色'
+                    : '✓ 深色')
+                : '关',
+            hasChevron: false,
+            onSelect: () {
+              skinController.toggleFollowSystemAppearance();
+              unawaited(_persistUiSettings());
+              notifyListeners();
+            },
+          ),
           ...skinItems,
           PodMenuItem(
             title: '+ 导入 .upskin 皮肤包',
