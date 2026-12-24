@@ -68,7 +68,7 @@ jobs:
 
   build-ios-ipa:
     name: Build Unsigned iOS IPA
-    runs-on: macos-latest
+    runs-on: macos-15
     defaults:
       run:
         working-directory: app
@@ -76,6 +76,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Select latest Xcode 26 on macOS 15
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          LATEST_XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$LATEST_XCODE" ]; then
+            echo "Selecting $LATEST_XCODE"
+            sudo xcode-select -s "$LATEST_XCODE"
+          fi
+          xcodebuild -version
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
