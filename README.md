@@ -28,10 +28,11 @@
 
 ## 快速开始
 
-### 1. 下载安装 iOS 版
+### 1. 下载安装移动端（iOS / Android）
 
-- 前往 [GitHub Releases](https://github.com/yanjikang/UltraPod-Lite/releases) 下载最新 `UltraPod-Lite-unsigned.ipa`。
-- 可配合仓库自带的 **`installer/`**（Tauri 2 + Rust 跨平台桌面安装器）使用个人免费 Apple ID 一键自签安装至 iPhone，并常驻系统托盘自动续签。
+- 前往 [GitHub Releases](https://github.com/yanjikang/UltraPod-Lite/releases) 下载对应平台安装包：
+  - **Android**：下载 `UltraPod-Lite-android.apk` 直接安装。
+  - **iOS**：下载 `UltraPod-Lite-unsigned.ipa`，配合仓库自带的 **`installer/`**（Tauri 2 + Rust 跨平台桌面安装器）使用个人免费 Apple ID 一键自签安装至 iPhone，并常驻系统托盘自动续签。
 
 ### 2. 从源码运行 Flutter 客户端（`app/`）
 
