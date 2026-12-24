@@ -3,6 +3,8 @@ import 'package:audio_service/audio_service.dart' as audio_svc;
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import '../models/audio_models.dart';
+import 'artwork_uri_helper_stub.dart'
+    if (dart.library.io) 'artwork_uri_helper_io.dart' as art_uri_helper;
 import 'audio_contracts.dart';
 import 'demo_tone_wav.dart';
 
@@ -23,7 +25,12 @@ class PodAudioHandler extends audio_svc.BaseAudioHandler
 
   PodAudioHandler({required this.callbacks});
 
-  void syncTrack(TrackModel track, {Duration? resolvedDuration}) {
+  void syncTrack(
+    TrackModel track, {
+    Duration? resolvedDuration,
+    Uri? artUri,
+  }) {
+    final quickArtUri = artUri ?? _quickNetworkArtUri(track.artworkPath);
     mediaItem.add(
       audio_svc.MediaItem(
         id: track.id,
@@ -31,12 +38,24 @@ class PodAudioHandler extends audio_svc.BaseAudioHandler
         title: track.title,
         artist: track.artist,
         duration: resolvedDuration ?? track.duration,
+        artUri: quickArtUri,
         extras: <String, dynamic>{
           'source': track.sourceType.name,
           'format': track.format,
         },
       ),
     );
+  }
+
+  static Uri? _quickNetworkArtUri(String? artworkPath) {
+    final raw = artworkPath?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    if (raw.startsWith('https://')) return Uri.tryParse(raw);
+    if (raw.startsWith('http://')) {
+      return Uri.tryParse('https://${raw.substring('http://'.length)}');
+    }
+    if (raw.startsWith('file://')) return Uri.tryParse(raw);
+    return null;
   }
 
   void syncPlayback({
@@ -121,6 +140,7 @@ class JustAudioPlayerEngine implements PlayerEngine {
   double _currentSpeed = 1.0;
   Duration _lastKnownPosition = Duration.zero;
   bool _lastKnownPlaying = false;
+  int _artSyncSeq = 0;
 
   final List<StreamSubscription<dynamic>> _subs = [];
 
@@ -251,18 +271,42 @@ class JustAudioPlayerEngine implements PlayerEngine {
   @override
   Stream<void> get completedStream => _completedCtrl.stream;
 
+  void _syncTrackWithArtwork(TrackModel track, {Duration? resolvedDuration}) {
+    final handler = _audioHandler;
+    if (handler == null) return;
+    handler.syncTrack(track, resolvedDuration: resolvedDuration);
+    final seq = ++_artSyncSeq;
+    unawaited(
+      art_uri_helper
+          .resolveSystemArtworkUri(
+            artworkPath: track.artworkPath,
+            artworkBytes: track.artworkBytes,
+            trackId: track.id,
+          )
+          .then((resolvedUri) {
+        if (resolvedUri == null || seq != _artSyncSeq) return;
+        handler.syncTrack(
+          track,
+          resolvedDuration: resolvedDuration,
+          artUri: resolvedUri,
+        );
+      }),
+    );
+  }
+
   @override
   Future<void> loadTrack(
     TrackModel track, {
     Duration initialPosition = Duration.zero,
     bool autoPlay = true,
   }) async {
-    _audioHandler?.syncTrack(track);
+    _syncTrackWithArtwork(track);
     final player = _ensureNativePlayer();
     final uri = track.uri?.trim();
 
     if (player != null && uri != null && uri.isNotEmpty) {
       try {
+        _usingNativeForCurrentTrack = false;
         await _fallback.stop();
         Duration? loadedDur;
         if (_isNetworkOrUriScheme(uri)) {
@@ -276,10 +320,19 @@ class JustAudioPlayerEngine implements PlayerEngine {
             initialPosition: initialPosition,
           );
         }
+        // iOS AVPlayer 对部分网络流在 setUrl 阶段可能忽略 initialPosition，显式补一次精准 seek
+        if (initialPosition > Duration.zero &&
+            (player.position - initialPosition).abs() >
+                const Duration(seconds: 1)) {
+          try {
+            await player.seek(initialPosition);
+          } catch (_) {}
+        }
         _usingNativeForCurrentTrack = true;
+        _lastKnownPosition = initialPosition;
         if (loadedDur != null && loadedDur.inMilliseconds > 0) {
           _durationCtrl.add(loadedDur);
-          _audioHandler?.syncTrack(track, resolvedDuration: loadedDur);
+          _syncTrackWithArtwork(track, resolvedDuration: loadedDur);
         } else {
           _durationCtrl.add(track.duration);
         }

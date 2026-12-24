@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart' show HSLColor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:ultrapod_lite/core/audio/audio_contracts.dart';
+import 'package:ultrapod_lite/core/audio/just_audio_player_engine.dart';
 import 'package:ultrapod_lite/core/input/pod_input_bus.dart';
 import 'package:ultrapod_lite/core/navigation/pod_state.dart';
 import 'package:ultrapod_lite/core/skin/skin_model.dart';
@@ -415,9 +416,12 @@ void main() {
 
     await pod1.relayLoginByCookie(AudioSourceType.netease, 'MUSIC_U=abc; __csrf=c');
     await pod1.switchSource(AudioSourceType.netease);
+    await pod1.playQueue(pod1.currentTracks, startIndex: 1);
+    await pod1.seekToPosition(const Duration(seconds: 95));
     pod1.cycleRepeatMode();
     await pod1.setPlaybackSpeed(1.4);
     pod1.toggleFavorite(pod1.currentTracks.first);
+    await pod1.flushPersistence();
     await Future<void>.delayed(const Duration(milliseconds: 20));
     pod1.dispose();
     skin1.dispose();
@@ -437,6 +441,8 @@ void main() {
     await pod2.ready;
     expect(skin2.hardwareFullScreenMode, isTrue);
     expect(pod2.activeSource, AudioSourceType.netease);
+    expect(pod2.playingTrack?.id, 'nc-2');
+    expect(pod2.position.inSeconds, 95);
     expect(pod2.repeatMode, isNot(RepeatMode.sequential));
     expect(pod2.speed, closeTo(1.4, 0.001));
     expect(pod2.currentTracks.first.isFavorite, isTrue);
@@ -518,5 +524,24 @@ void main() {
     pod.dispose();
     skin.dispose();
     bus.dispose();
+  });
+
+  test('PodAudioHandler populates HTTPS artUri on MediaItem for iOS lock screen', () {
+    final handler = PodAudioHandler(callbacks: SystemMediaCallbacks());
+    const track = TrackModel(
+      id: 't-art',
+      sourceType: AudioSourceType.netease,
+      title: '夜曲',
+      artist: '周杰伦',
+      album: '十一月的萧邦',
+      albumId: 'alb-1',
+      duration: Duration(seconds: 226),
+      artworkPath: 'http://p1.music.126.net/demo/cover.jpg',
+    );
+    handler.syncTrack(track);
+    expect(
+      handler.mediaItem.value?.artUri?.toString(),
+      'https://p1.music.126.net/demo/cover.jpg',
+    );
   });
 }

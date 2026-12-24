@@ -180,6 +180,8 @@ class PodController extends ChangeNotifier {
   final Map<AudioSourceType, String> _albumFlowFilterBySource = {};
   bool _albumFlowFlipped = false;
   int _albumFlowBackSelectedIndex = 0;
+  DateTime _lastSessionPersistAt = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _engineLoadedTrackKey;
 
   final List<VoiceMemoModel> _memos = [
     VoiceMemoModel(
@@ -311,6 +313,14 @@ class PodController extends ChangeNotifier {
       }
       final cur = playbackState;
       _playbackBySource[_activeSource] = cur.copyWith(position: pos);
+      // 播放过程中每 3 秒节流落盘当前断点，防止上滑杀掉 App 未手动暂停时丢失播放进度
+      if (cur.isPlaying && pos.inSeconds > 0) {
+        final now = DateTime.now();
+        if (now.difference(_lastSessionPersistAt) >= const Duration(seconds: 3)) {
+          _lastSessionPersistAt = now;
+          unawaited(persistSourceSession(_activeSource));
+        }
+      }
       notifyListeners();
     });
     _durSub = playerEngine.durationStream.listen((dur) {
@@ -446,9 +456,16 @@ class PodController extends ChangeNotifier {
           initialPosition: initialState.position,
           autoPlay: autoPlayOnBoot,
         );
+        _engineLoadedTrackKey = '${_activeSource.name}:${track.id}';
       }
     }
     notifyListeners();
+  }
+
+  /// App 进入后台 / 即将被系统回收时立刻冲刷当前音源断点与外观设置
+  Future<void> flushPersistence() async {
+    await _persistUiSettings();
+    await persistSourceSession(_activeSource);
   }
 
   bool get isScanningLocal => _isScanningLocal;
@@ -569,13 +586,19 @@ class PodController extends ChangeNotifier {
     }
   }
 
-  /// 持久化指定音源的独立播放队列焦点、循环模式、倍速与断点进度
+  /// 持久化指定音源的独立播放队列顺序、当前曲目、循环模式、倍速与精准断点进度
   Future<void> persistSourceSession(AudioSourceType source) async {
     try {
       final state = playbackStateFor(source);
       final current = state.currentTrack;
+      final queueIds = state.queue
+          .take(200)
+          .map((t) => t.id)
+          .where((id) => id.isNotEmpty)
+          .toList(growable: false);
       final payload = jsonEncode({
         if (current != null) 'trackId': current.id,
+        if (queueIds.isNotEmpty) 'queueTrackIds': queueIds,
         'positionMs': state.position.inMilliseconds,
         'speed': state.speed,
         'repeatMode': state.repeatMode.name,
@@ -591,7 +614,8 @@ class PodController extends ChangeNotifier {
       try {
         final map = jsonDecode(raw) as Map<String, dynamic>;
         final savedTrackId = map['trackId'] as String?;
-        final posMs = (map['positionMs'] as num?)?.toInt() ?? 0;
+        final savedQueueRaw = map['queueTrackIds'];
+        final posMs = math.max(0, (map['positionMs'] as num?)?.toInt() ?? 0);
         final savedSpeed = ((map['speed'] as num?)?.toDouble() ?? 1.0).clamp(0.1, 2.0);
         final repeatRaw = map['repeatMode'] as String?;
         final curState = playbackStateFor(src);
@@ -611,18 +635,34 @@ class PodController extends ChangeNotifier {
           continue;
         }
 
-        var targetIdx = curState.currentIndex;
+        // 若持久化了上次播放队列顺序，优先还原原歌单/专辑队列，避免重进后重置为全曲库首曲
+        var restoredQueue = curState.queue;
+        if (savedQueueRaw is List && savedQueueRaw.isNotEmpty) {
+          final byId = {for (final t in curState.queue) t.id: t};
+          final matched = <TrackModel>[];
+          for (final id in savedQueueRaw) {
+            final t = byId[id.toString()];
+            if (t != null) matched.add(t);
+          }
+          if (matched.isNotEmpty) {
+            restoredQueue = List<TrackModel>.unmodifiable(matched);
+          }
+        }
+
+        var targetIdx = curState.currentIndex.clamp(0, restoredQueue.length - 1);
         if (savedTrackId != null) {
-          final foundIdx = curState.queue.indexWhere((t) => t.id == savedTrackId);
+          final foundIdx = restoredQueue.indexWhere((t) => t.id == savedTrackId);
           if (foundIdx >= 0) {
             targetIdx = foundIdx;
           }
         }
-        final targetTrack = curState.queue[targetIdx];
+        final targetTrack = restoredQueue[targetIdx];
+        final durMs = targetTrack.duration.inMilliseconds;
         final safePos = Duration(
-          milliseconds: posMs.clamp(0, targetTrack.duration.inMilliseconds),
+          milliseconds: durMs > 0 ? posMs.clamp(0, durMs) : posMs,
         );
         _playbackBySource[src] = curState.copyWith(
+          queue: restoredQueue,
           currentIndex: targetIdx,
           position: safePos,
           duration: targetTrack.duration,
@@ -1672,6 +1712,7 @@ class PodController extends ChangeNotifier {
           initialPosition: targetState.position,
           autoPlay: false,
         );
+        _engineLoadedTrackKey = '${_activeSource.name}:${targetTrack.id}';
         if (activeCapabilities.supportsPlaybackSpeed) {
           await playerEngine.setSpeed(targetState.speed);
         }
@@ -3192,6 +3233,7 @@ class PodController extends ChangeNotifier {
           initialPosition: Duration.zero,
           autoPlay: true,
         );
+        _engineLoadedTrackKey = '${_activeSource.name}:${selected.id}';
         if (activeCapabilities.supportsPlaybackSpeed) {
           await playerEngine.setSpeed(playbackState.speed);
         }
@@ -3444,7 +3486,23 @@ class PodController extends ChangeNotifier {
         await playerEngine.pause();
         await external.play();
       } else {
-        await playerEngine.play();
+        final trackKey = track != null ? '${_activeSource.name}:${track.id}' : null;
+        if (track != null && _engineLoadedTrackKey != trackKey) {
+          final playable = await _resolveRelayTrackIfNeeded(track);
+          if (playable != null) {
+            await playerEngine.loadTrack(
+              playable,
+              initialPosition: cur.position,
+              autoPlay: true,
+            );
+            _engineLoadedTrackKey = trackKey;
+            if (activeCapabilities.supportsPlaybackSpeed) {
+              await playerEngine.setSpeed(cur.speed);
+            }
+          }
+        } else {
+          await playerEngine.play();
+        }
       }
     }
   }
@@ -3806,6 +3864,7 @@ class PodController extends ChangeNotifier {
           initialPosition: Duration.zero,
           autoPlay: autoPlay,
         );
+        _engineLoadedTrackKey = '${_activeSource.name}:${track.id}';
       }
     }
     unawaited(persistSourceSession(_activeSource));
