@@ -68,7 +68,7 @@ jobs:
 
   build-ios-ipa:
     name: Build Unsigned iOS IPA
-    runs-on: macos-15
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: app
@@ -125,7 +125,14 @@ jobs:
           if [ -n "$INPUT_BUILD_NUMBER" ]; then
             BUILD_ARGS+=(--build-number="$INPUT_BUILD_NUMBER")
           fi
-          flutter build ios "${BUILD_ARGS[@]}"
+          set +e
+          OUT=$(flutter build ios "${BUILD_ARGS[@]}" 2>&1)
+          CODE=$?
+          echo "$OUT"
+          if [ $CODE -ne 0 ]; then
+            echo "$OUT" | tail -n 25 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $CODE
+          fi
 
       - name: Package unsigned IPA
         run: |
