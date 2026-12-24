@@ -313,9 +313,21 @@ class DirectMusicBackend {
     }
 
     if (path == '/auth/cookie') {
-      final raw = ((body?['cookie'] as String?) ?? cookie).trim();
+      var raw = ((body?['cookie'] as String?) ?? cookie)
+          .trim()
+          .replaceAll(RegExp(r'[\r\n]+'), '');
+      if ((raw.startsWith('"') && raw.endsWith('"')) ||
+          (raw.startsWith("'") && raw.endsWith("'"))) {
+        raw = raw.substring(1, raw.length - 1).trim();
+      }
+      if (!raw.contains('MUSIC_U=') &&
+          !raw.contains('=') &&
+          !raw.contains(';') &&
+          raw.length >= 32) {
+        raw = 'MUSIC_U=$raw';
+      }
       if (!raw.contains('MUSIC_U=')) {
-        throw Exception('Cookie 缺少 MUSIC_U 登录态字段');
+        throw Exception('请输入完整的 MUSIC_U 值或包含 MUSIC_U= 的 Cookie');
       }
       final profile = await _fetchNeteaseAccount(raw, timeout);
       return {'ok': true, 'cookie': raw, 'profile': profile};

@@ -1111,20 +1111,26 @@ class PodController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 导入浏览器登录后的 Cookie 并校验登录态，成功后自动同步个人曲库
+  /// 导入浏览器登录后的 Cookie（或裸 MUSIC_U 值）并校验登录态，成功后自动同步并切换音源
   Future<void> relayLoginByCookie(
     AudioSourceType source,
     String cookie,
   ) async {
     final adapter = _relayAdapterFor(source);
-    showCapabilityNotice('正在校验 ${source.label} Cookie 登录态…');
+    showCapabilityNotice('正在校验 ${source.label} 登录凭证…');
     notifyListeners();
     try {
       await adapter.authClient.loginByCookie(cookie);
-      showCapabilityNotice('${source.label} 登录成功：${adapter.authClient.session.displayName}');
+      showCapabilityNotice(
+        '${source.label} 登录成功（${adapter.authClient.session.displayName}），正在同步歌单…',
+      );
+      notifyListeners();
       await syncRelayLibrary(source);
+      if (adapter.hasRemoteCatalog) {
+        await switchSource(source);
+      }
     } catch (e) {
-      showCapabilityNotice('${source.label} Cookie 登录失败：$e');
+      showCapabilityNotice('${source.label} 登录失败：$e');
     }
     notifyListeners();
   }
@@ -2480,12 +2486,14 @@ class PodController extends ChangeNotifier {
             ),
           ],
           PodMenuItem(
-            title: '导入 Cookie 登录',
-            trailing: adapter.isLoggedIn ? '可重新导入' : '无需打开 App',
+            title: isNetease ? '导入 MUSIC_U / Cookie 登录' : '导入 Cookie 登录',
+            trailing: adapter.isLoggedIn ? '可重新导入' : '最稳定',
             hasChevron: false,
             onSelect: () => openWheelTextInput(
-              title: '${source.label} 登录 Cookie',
-              hint: '粘贴浏览器中登录后的完整 Cookie 字符串',
+              title: isNetease ? '网易云 MUSIC_U / Cookie' : '${source.label} 登录 Cookie',
+              hint: isNetease
+                  ? '直接粘贴 MUSIC_U 的值，或完整 Cookie 字符串'
+                  : '粘贴浏览器中登录后的完整 Cookie 字符串',
               initialValue: '',
               obscureText: true,
               preferNativeKeyboard: true,

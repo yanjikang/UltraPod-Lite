@@ -104,11 +104,19 @@ export async function loginBySms(phone, captcha) {
 }
 
 export async function loginByCookie(cookie) {
-  if (!cookie || !cookie.includes('MUSIC_U=')) {
-    throw new Error('Cookie 缺少 MUSIC_U 登录态字段');
+  let normalized = String(cookie ?? '').trim().replace(/[\r\n]+/g, '');
+  if ((normalized.startsWith('"') && normalized.endsWith('"')) ||
+      (normalized.startsWith("'") && normalized.endsWith("'"))) {
+    normalized = normalized.slice(1, -1).trim();
   }
-  const profile = await fetchAccount(cookie);
-  return { cookie, profile };
+  if (normalized && !normalized.includes('MUSIC_U=') && !normalized.includes('=') && !normalized.includes(';') && normalized.length >= 32) {
+    normalized = `MUSIC_U=${normalized}`;
+  }
+  if (!normalized || !normalized.includes('MUSIC_U=')) {
+    throw new Error('请输入完整的 MUSIC_U 值或包含 MUSIC_U= 的 Cookie');
+  }
+  const profile = await fetchAccount(normalized);
+  return { cookie: normalized, profile };
 }
 
 export async function profile(cookie) {

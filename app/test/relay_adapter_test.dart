@@ -188,6 +188,12 @@ class _MockDirectNeteaseClient extends http.BaseClient {
         },
       );
     }
+    if (path.endsWith('/weapi/w/nuser/account/get')) {
+      return _resp({
+        'code': 200,
+        'profile': {'userId': 9001, 'nickname': '直连网易云', 'vipLevel': 2},
+      });
+    }
     return _resp({'code': 404});
   }
 
@@ -257,6 +263,12 @@ void main() {
         isA<RelayException>().having((e) => e.message, 'message', contains('-462')),
       ),
     );
+
+    // 验证直接粘贴裸 MUSIC_U 值时自动补全为 MUSIC_U=...
+    const bareToken = '0123456789abcdef0123456789abcdef0123456789abcdef';
+    await client.loginByCookie(bareToken);
+    expect(client.isLoggedIn, isTrue);
+    expect(client.session.cookie, 'MUSIC_U=$bareToken');
   });
   test('RelayAuthClient normalizes URL, persists session and sends X-Relay-Cookie', () async {
     final store = LocalLibraryStore.inMemory();
