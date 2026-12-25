@@ -69,6 +69,18 @@
       text-decoration: none;
     }
 
+    /* Top Fluorescent Blue Scroll Progress Bar */
+    .scroll-progress {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 3px;
+      width: 0%;
+      z-index: 80;
+      background: linear-gradient(90deg, var(--cyan), var(--blue));
+      pointer-events: none;
+    }
+
     /* Clean light floating poster header */
     header {
       position: fixed;
@@ -216,11 +228,18 @@
       bottom: -8%;
       width: min(600px, 90vw);
       height: 74%;
-      transform: translateX(-50%);
+      transform: translateX(-50%) translateY(var(--plane-y, 0px));
       background: linear-gradient(180deg, var(--cyan) 0%, #33EAFF 52%, rgba(0, 71, 255, 0.88) 100%);
       border-radius: 300px 300px 0 0;
       z-index: 0;
       pointer-events: none;
+      transition: transform 180ms linear;
+      animation: planeBreathe 8s ease-in-out infinite alternate;
+    }
+
+    @keyframes planeBreathe {
+      from { filter: brightness(1); }
+      to { filter: brightness(1.06); }
     }
 
     .cover-top {
@@ -247,6 +266,12 @@
       text-transform: uppercase;
       color: var(--ink-strong);
       user-select: none;
+      animation: titleRise 820ms var(--ease) both;
+    }
+
+    @keyframes titleRise {
+      from { opacity: 0; transform: translateY(34px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
     }
 
     .cover-title span {
@@ -259,15 +284,107 @@
       display: flex;
       justify-content: center;
       margin: -34px auto 0;
+      perspective: 1400px;
+      animation: phoneRise 960ms var(--ease) 120ms both;
+    }
+
+    @keyframes phoneRise {
+      from { opacity: 0; transform: translateY(56px) scale(0.95); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
     }
 
     .cover-phone {
       width: min(296px, 72vw);
       aspect-ratio: 1060 / 2142;
+      overflow: hidden;
+      transform-style: preserve-3d;
+      animation: phoneFloat 5.6s ease-in-out infinite;
     }
 
-    .cover-phone:hover {
-      transform: translateY(-8px) scale(1.015);
+    .cover-phone.tilting {
+      animation: none;
+    }
+
+    .cover-phone::after {
+      content: "";
+      position: absolute;
+      inset: 9px;
+      border-radius: 34px;
+      pointer-events: none;
+      background: radial-gradient(
+        circle at var(--gx, 28%) var(--gy, 18%),
+        rgba(255, 255, 255, 0.24) 0%,
+        transparent 52%
+      );
+      opacity: 0.55;
+      transition: opacity 220ms var(--ease);
+    }
+
+    @keyframes phoneFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+    }
+
+    /* Live mini audio spectrum + marquee strip */
+    .tagline-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .eq-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .eq-bars i {
+      display: block;
+      width: 3px;
+      border-radius: 2px;
+      background: var(--accent-text);
+      animation: eqDance 1.05s ease-in-out infinite alternate;
+    }
+
+    .eq-bars i:nth-child(1) { height: 40%; animation-delay: 0.0s; }
+    .eq-bars i:nth-child(2) { height: 95%; animation-delay: 0.18s; }
+    .eq-bars i:nth-child(3) { height: 55%; animation-delay: 0.34s; }
+    .eq-bars i:nth-child(4) { height: 100%; animation-delay: 0.12s; }
+    .eq-bars i:nth-child(5) { height: 68%; animation-delay: 0.28s; }
+
+    @keyframes eqDance {
+      from { transform: scaleY(0.28); opacity: 0.65; }
+      to { transform: scaleY(1); opacity: 1; }
+    }
+
+    .marquee {
+      background: var(--cyan);
+      color: #0B0D12;
+      overflow: hidden;
+      white-space: nowrap;
+      padding: 12px 0;
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      border-bottom: 1px solid rgba(11, 13, 18, 0.12);
+    }
+
+    .marquee-track {
+      display: inline-block;
+      animation: marqueeMove 22s linear infinite;
+    }
+
+    .marquee:hover .marquee-track {
+      animation-play-state: paused;
+    }
+
+    @keyframes marqueeMove {
+      from { transform: translateX(0); }
+      to { transform: translateX(-50%); }
     }
 
     .cover-bottom {
@@ -454,6 +571,8 @@
     }
 
     .p2-btn {
+      position: relative;
+      overflow: hidden;
       width: 100%;
       border: 0;
       border-bottom: 1px solid var(--line);
@@ -546,9 +665,39 @@
       gap: 18px;
     }
 
+    .p2-btn.active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 3px;
+      width: 100%;
+      background: var(--blue);
+      transform-origin: left center;
+      animation: barFill 4.5s linear both;
+    }
+
+    @keyframes barFill {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+
     .shot {
       cursor: zoom-in;
+      opacity: 0;
+      transform: translateY(28px);
+      transition: opacity 560ms var(--ease), transform 620ms var(--ease);
     }
+
+    .reveal.in .shot {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .reveal.in .shot:nth-child(2) { transition-delay: 80ms; }
+    .reveal.in .shot:nth-child(3) { transition-delay: 160ms; }
+    .reveal.in .shot:nth-child(4) { transition-delay: 240ms; }
+    .reveal.in .shot:nth-child(5) { transition-delay: 320ms; }
 
     .shot .phone {
       padding: 6px;
@@ -804,6 +953,7 @@
   </style>
 </head>
 <body>
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
   <header>
     <a class="nav-chip" href="#">
       <img src="./assets/ultrapod-icon.png" alt="UltraPod-Lite" />
@@ -839,13 +989,23 @@
       </div>
 
       <div class="cover-bottom">
-        <p class="cover-tagline">经典 Click Wheel 物理阻尼盲操，搭配液态光学玻璃与封面流体取色。做深度减法，回归纯粹听歌。</p>
+        <div class="tagline-row">
+          <div class="eq-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <p class="cover-tagline">经典 Click Wheel 物理阻尼盲操，搭配液态光学玻璃与封面流体取色。做深度减法，回归纯粹听歌。</p>
+        </div>
         <div class="cover-ctas">
           <a class="btn btn-blue" href="./demo/">在线体验 Web 版</a>
           <a class="btn btn-outline" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载安装包</a>
         </div>
       </div>
     </section>
+
+    <div class="marquee" aria-hidden="true">
+      <div class="marquee-track">
+        ULTRAPOD-LITE V1.0.6 &nbsp;•&nbsp; PURE AUDIO &nbsp;•&nbsp; CLICK WHEEL &nbsp;•&nbsp; LIQUID OPTICAL GLASS &nbsp;•&nbsp; 9 ISOLATED SOURCES &nbsp;•&nbsp; COVER FLUID PALETTE &nbsp;•&nbsp; ANDROID &amp; IOS &amp; WEB &nbsp;•&nbsp;
+        ULTRAPOD-LITE V1.0.6 &nbsp;•&nbsp; PURE AUDIO &nbsp;•&nbsp; CLICK WHEEL &nbsp;•&nbsp; LIQUID OPTICAL GLASS &nbsp;•&nbsp; 9 ISOLATED SOURCES &nbsp;•&nbsp; COVER FLUID PALETTE &nbsp;•&nbsp; ANDROID &amp; IOS &amp; WEB &nbsp;•&nbsp;
+      </div>
+    </div>
 
     <!-- PLATE 01: CLICK WHEEL -->
     <section id="plate-01" class="plate reveal">
@@ -861,15 +1021,15 @@
             <p class="poster-sub">触控转盘、键盘方向键、滚轮与 RK3566 实体电容圆环全部走统一输入总线。慢转精调，快甩惯性尾滑，配合线性马达清脆震动。</p>
             <div class="big-stats">
               <div>
-                <strong>18<span>°</span></strong>
+                <strong><b data-count="18">18</b><span>°</span></strong>
                 <small>慢速精调步进</small>
               </div>
               <div>
-                <strong>11<span>°</span></strong>
+                <strong><b data-count="11">11</b><span>°</span></strong>
                 <small>快速加速步进</small>
               </div>
               <div>
-                <strong>3<span>s</span></strong>
+                <strong><b data-count="3">3</b><span>s</span></strong>
                 <small>秒级断点续播</small>
               </div>
             </div>
@@ -1081,15 +1241,78 @@
       applyTheme(html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
     });
 
+    // Scroll progress bar & cover arch parallax
+    const progressEl = document.getElementById('scrollProgress');
+    const coverPlane = document.querySelector('.cover-plane');
+    const onScroll = () => {
+      const y = window.scrollY;
+      const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      progressEl.style.width = `${(y / max) * 100}%`;
+      if (coverPlane && y < window.innerHeight * 1.4) {
+        coverPlane.style.setProperty('--plane-y', `${y * 0.14}px`);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+
+    // Hero phone interactive 3D tilt + moving glass sheen
+    const coverPhone = document.querySelector('.cover-phone');
+    if (coverPhone && window.matchMedia('(pointer: fine)').matches) {
+      coverPhone.addEventListener('mousemove', (e) => {
+        const r = coverPhone.getBoundingClientRect();
+        const px = (e.clientX - r.left) / r.width;
+        const py = (e.clientY - r.top) / r.height;
+        coverPhone.classList.add('tilting');
+        coverPhone.style.setProperty('--gx', `${px * 100}%`);
+        coverPhone.style.setProperty('--gy', `${py * 100}%`);
+        coverPhone.style.transform = `rotateY(${(px - 0.5) * 18}deg) rotateX(${(0.5 - py) * 14}deg) translateZ(14px)`;
+      });
+      coverPhone.addEventListener('mouseleave', () => {
+        coverPhone.classList.remove('tilting');
+        coverPhone.style.transform = '';
+      });
+    }
+
+    // Auto-cycle interactive stage with smooth progress underline
     const buttons = Array.from(document.querySelectorAll('.p2-btn'));
     const screens = Array.from(document.querySelectorAll('.p2-screen img'));
+    let activeIdx = 0;
+    function activateSlide(idx) {
+      activeIdx = idx;
+      buttons.forEach((b) => {
+        const isActive = Number(b.dataset.idx) === idx;
+        b.classList.remove('active');
+        if (isActive) {
+          void b.offsetWidth;
+          b.classList.add('active');
+        }
+      });
+      screens.forEach((im) => im.classList.toggle('active', Number(im.dataset.idx) === idx));
+    }
+    let stageTimer = setInterval(() => activateSlide((activeIdx + 1) % buttons.length), 4500);
     buttons.forEach((btn) => {
       btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.idx);
-        buttons.forEach((b) => b.classList.toggle('active', b === btn));
-        screens.forEach((im) => im.classList.toggle('active', Number(im.dataset.idx) === idx));
+        clearInterval(stageTimer);
+        activateSlide(Number(btn.dataset.idx));
+        stageTimer = setInterval(() => activateSlide((activeIdx + 1) % buttons.length), 4500);
       });
     });
+
+    // Animated stat counters on reveal
+    function runCounters(root) {
+      root.querySelectorAll('b[data-count]').forEach((el) => {
+        const target = Number(el.dataset.count);
+        const start = performance.now();
+        const dur = 750;
+        const tick = (now) => {
+          const p = Math.min(1, (now - start) / dur);
+          const eased = 1 - Math.pow(1 - p, 3);
+          el.textContent = String(Math.round(target * eased));
+          if (p < 1) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+    }
 
     const lb = document.getElementById('lightbox');
     const lbImg = document.getElementById('lightbox-img');
@@ -1109,6 +1332,7 @@
       entries.forEach((e) => {
         if (e.isIntersecting) {
           e.target.classList.add('in');
+          runCounters(e.target);
           io.unobserve(e.target);
         }
       });
