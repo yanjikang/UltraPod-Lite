@@ -21,6 +21,7 @@
   <a href="#-核心亮点">核心亮点</a> •
   <a href="#-系统架构">系统架构</a> •
   <a href="#-多音源与平台能力矩阵">多音源矩阵</a> •
+  <a href="#-播放源使用指南">播放源指南</a> •
   <a href="#-快速开始">快速开始</a> •
   <a href="#-项目趋势与活跃度曲线">动态曲线图</a> •
   <a href="#-开源许可与免责声明">许可协议</a>
@@ -95,6 +96,75 @@ flowchart LR
 | **Apple Music** | iOS/Android MusicKit · Linux AirPlay 2 | ✅ | 官方 | 受 DRM 限制 | 受 DRM 限制 |
 | **Spotify** | OAuth 2.0 PKCE + App Remote | ✅ | — | 受 DRM 限制 | 受 DRM 限制 |
 | **Internet Archive / Jamendo / SoundCloud** | 公开流 / Client ID | ✅ | — | ✅ | — |
+
+---
+
+## 📖 播放源使用指南
+
+> **通用入口**：
+> - **配置音源**：`设置` → `音源账号与服务器配置`
+> - **切换音源**：`设置` → `音源账号与服务器配置` → `切换当前激活音源`
+> - 所有音源的曲库、歌单、红心收藏、播放队列与秒级断点进度均**完全隔离**，切换时不会相互覆盖。
+
+### 1. 本地无损文件（Local）
+
+1. 切换到「本地」音源后，进入 `音乐` → `曲库管理`。
+2. 选择 **`+ 扫描音乐文件夹`** 批量索引整个目录，或选择 **`+ 导入本地音频文件`** 手动添加单曲。
+3. 支持 `FLAC / MP3 / M4A / WAV` 等常见格式，扫描结果会写入本地 SQLite 索引，下次打开秒级加载；如需重建可在同一菜单点击 `清空本地索引缓存`。
+
+### 2. Navidrome / OpenSubsonic（自建音乐服务器）
+
+兼容 **Navidrome**、**Gonic** 等遵循 OpenSubsonic 协议的服务端：
+
+1. 进入 `设置` → `音源账号与服务器配置` → `Navidrome / OpenSubsonic`。
+2. 依次配置：
+   - **服务器地址 (URL)**：例如 `https://music.example.com` 或 `192.168.1.10:4533`
+   - **用户名 (Username)**：登录账号
+   - **密码**：输入后自动计算加盐 MD5 Token（`MD5(password+salt)`），本地**不保存明文密码**
+3. 点击 **`连通性测试 (Ping)`** 确认显示 `✓ 正常`。
+4. 点击 **`立即同步远程曲库`**，同步完成后自动切换至该音源；播放页支持无损音频离线缓存（可在配置页查看与清空）。
+
+### 3. 网易云音乐 & QQ 音乐（直连 / 自托管中继）
+
+进入 `设置` → `音源账号与服务器配置` → `网易云音乐（直连 / 中继）` 或 `QQ 音乐（直连 / 中继）`：
+
+- **连接模式（免电脑直连 vs 自托管中继）**：
+  - 点击 **`连接模式 / 中继地址`**，留空或填 `direct` 即使用**手机端纯 Dart 直连**（默认推荐，无需电脑）。
+  - 如需使用自托管中继，可在本机或服务器运行：
+    ```bash
+    cd relay
+    node server.js   # 默认监听 http://127.0.0.1:30087（可通过 HOST / PORT 环境变量修改）
+    ```
+    然后将中继服务地址（如 `http://192.168.1.10:30087`）填入 `连接模式 / 中继地址`。
+- **登录方式**：
+  - **网易云音乐**：支持 **`手机号 + 短信验证码登录`**、**`手机号 + 密码登录`** 与 **`导入 MUSIC_U / Cookie 登录`**（最稳定：在浏览器登录网页版网易云后复制 `MUSIC_U` 的值或完整 Cookie 字符串粘贴即可）。
+  - **QQ 音乐**：点击 **`导入 Cookie 登录`**，粘贴浏览器登录后的完整 Cookie 字符串。
+- **同步与校验**：登录成功后可点击 `校验登录态`，然后点击 **`同步个人歌单与曲库`**，同步完毕自动切换到对应音源。
+
+### 4. Apple Music（MusicKit）
+
+进入 `设置` → `音源账号与服务器配置` → `Apple Music (MusicKit)`：
+
+- **iOS**：无需填写 Developer Token，直接点击 **`授权连接 Apple Music`** 并同意系统授权，再点击 **`同步资料库歌单与专辑`**。
+- **Android / REST API**：需先在 **`Developer Token (Android/API)`** 中填入 JWT Token，再进行授权与同步。
+- **Linux**：运行在 **AirPlay 2 接收模式**（仅作为接收端）。
+- 受 DRM 限制，不支持倍速播放与离线导出。
+
+### 5. Spotify（OAuth 2.0 PKCE + App Remote）
+
+1. 前往 [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) 创建应用，将 Redirect URI 设为 `ultrapod://spotify-callback`（也可在 App 内自定义）。
+2. 进入 `设置` → `音源账号与服务器配置` → `Spotify (PKCE / Remote)`，填写 **`Client ID 配置`** 与 **`Redirect URI 回调地址`**。
+3. 点击 **`OAuth 2.0 (PKCE) 授权登录`** 完成浏览器授权（桌面端或未自动跳回时，可点击 **`粘贴 OAuth 回调链接`** 手动粘贴 `ultrapod://spotify-callback?code=...&state=...`）。
+4. 授权成功后点击 **`同步歌单、收藏与专辑`**；需要实时控播可点击 **`连接本机 SpotifyAppRemote`**。
+5. 受 DRM 限制，不支持倍速播放与离线缓存。
+
+### 6. 开放曲库（Internet Archive / Jamendo / SoundCloud）
+
+均在 `设置` → `音源账号与服务器配置` 下进入对应项：
+
+- **Internet Archive（免 Key）**：无需任何账号或 API Key，直接点击 **`一键加载热门公开档案`**，或通过 **`检索公开音频档案`** 输入关键词（如 `jazz`、`ambient`、`classical`）。
+- **Jamendo 独立曲库与电台**：前往 [developer.jamendo.com](https://developer.jamendo.com/) 申请应用 Client ID，填入 **`Client ID 配置`** 后点击 **`同步独立曲库与电台流`** 或按关键词检索。
+- **SoundCloud 公开流**：在 **`Client ID 配置`** 中填入公开流访问 Client ID，随后使用 **`检索 SoundCloud 公开曲目`** 或 **`一键加载推荐公开流`**。
 
 ---
 
