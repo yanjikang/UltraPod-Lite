@@ -215,9 +215,9 @@ class SkinController extends ChangeNotifier {
 
   final List<SkinModel> _skins = [SkinModel.fallbackObsidian];
   int _activeIndex = 0;
-  String? _preferredSkinId;
+  String? _preferredSkinId = lightBuiltinSkinId;
   bool _followSystemAppearance = false;
-  Brightness _systemBrightness = Brightness.dark;
+  Brightness _systemBrightness = Brightness.light;
   bool _hardwareFullScreenMode = false;
   String? _lastImportMessage;
 
@@ -230,8 +230,8 @@ class SkinController extends ChangeNotifier {
 
   Future<void> loadBuiltinSkins({bool loadPersisted = true}) async {
     const paths = [
-      'assets/skins/obsidian_black/skin.json',
       'assets/skins/classic_white/skin.json',
+      'assets/skins/obsidian_black/skin.json',
     ];
     final loaded = <SkinModel>[];
     for (final path in paths) {
