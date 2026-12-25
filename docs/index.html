@@ -8,18 +8,39 @@
   <link rel="icon" type="image/png" href="./assets/ultrapod-icon.png" />
   <style>
     :root {
-      --black: #0B0D12;
-      --white: #FFFFFF;
+      --bg: #FFFFFF;
       --paper: #F4F6F9;
       --ink: #0B0D12;
+      --ink-strong: #0B0D12;
       --muted: #5A6270;
       --line: rgba(11, 13, 18, 0.12);
+      --chip-bg: rgba(255, 255, 255, 0.84);
+      --chip-border: rgba(11, 13, 18, 0.1);
+      --chip-hover: rgba(11, 13, 18, 0.06);
+      --code-bg: #FFFFFF;
+      --lb-bg: rgba(255, 255, 255, 0.92);
       --cyan: #00E5FF;
       --blue: #0047FF;
+      --accent-text: #0047FF;
       --font-display: "Arial Black", "Helvetica Neue", "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
       --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html[data-theme="dark"] {
+      --bg: #07080C;
+      --paper: #0E1017;
+      --ink: #F5F7FA;
+      --ink-strong: #FFFFFF;
+      --muted: #98A2B3;
+      --line: rgba(255, 255, 255, 0.14);
+      --chip-bg: rgba(14, 16, 23, 0.78);
+      --chip-border: rgba(255, 255, 255, 0.16);
+      --chip-hover: rgba(255, 255, 255, 0.12);
+      --code-bg: #161923;
+      --lb-bg: rgba(7, 8, 12, 0.92);
+      --accent-text: #00E5FF;
     }
 
     * {
@@ -30,16 +51,17 @@
 
     html {
       scroll-behavior: smooth;
-      background: var(--white);
+      background: var(--bg);
     }
 
     body {
       font-family: var(--font-sans);
       color: var(--ink);
-      background: var(--white);
+      background: var(--bg);
       line-height: 1.5;
       overflow-x: hidden;
       -webkit-font-smoothing: antialiased;
+      transition: background 280ms var(--ease), color 280ms var(--ease);
     }
 
     a {
@@ -68,10 +90,10 @@
       gap: 9px;
       padding: 8px 14px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.84);
+      background: var(--chip-bg);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
-      border: 1px solid rgba(11, 13, 18, 0.1);
+      border: 1px solid var(--chip-border);
       box-shadow: 0 4px 18px rgba(0, 0, 0, 0.06);
       color: var(--ink);
       font-size: 13px;
@@ -92,25 +114,37 @@
       gap: 4px;
       padding: 5px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.84);
+      background: var(--chip-bg);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
-      border: 1px solid rgba(11, 13, 18, 0.1);
+      border: 1px solid var(--chip-border);
       box-shadow: 0 4px 18px rgba(0, 0, 0, 0.06);
     }
 
-    .nav-group a {
+    .nav-group a,
+    .theme-toggle {
       padding: 6px 13px;
       border-radius: 999px;
       font-size: 12.5px;
       font-weight: 500;
       color: var(--muted);
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+      font-family: var(--font-sans);
       transition: background 180ms var(--ease), color 180ms var(--ease);
     }
 
-    .nav-group a:hover {
-      background: rgba(11, 13, 18, 0.06);
+    .nav-group a:hover,
+    .theme-toggle:hover {
+      background: var(--chip-hover);
       color: var(--ink);
+    }
+
+    .theme-toggle {
+      font-weight: 600;
+      color: var(--ink);
+      border: 1px solid var(--chip-border);
     }
 
     .nav-group a.dl {
@@ -121,7 +155,7 @@
 
     .nav-group a.dl:hover {
       background: var(--cyan);
-      color: var(--black);
+      color: #0B0D12;
     }
 
     /* Hardware phone frame tuned for white studio ground */
@@ -165,7 +199,7 @@
     .poster-cover {
       position: relative;
       min-height: 100vh;
-      background: var(--white);
+      background: var(--bg);
       color: var(--ink);
       display: flex;
       flex-direction: column;
@@ -173,6 +207,7 @@
       padding: 88px 40px 48px;
       overflow: hidden;
       border-bottom: 1px solid var(--line);
+      transition: background 280ms var(--ease);
     }
 
     .cover-plane {
@@ -210,12 +245,12 @@
       letter-spacing: -0.055em;
       text-align: center;
       text-transform: uppercase;
-      color: var(--black);
+      color: var(--ink-strong);
       user-select: none;
     }
 
     .cover-title span {
-      color: var(--blue);
+      color: var(--accent-text);
     }
 
     .cover-center {
@@ -228,7 +263,7 @@
 
     .cover-phone {
       width: min(296px, 72vw);
-      aspect-ratio: 1060 / 2262;
+      aspect-ratio: 1060 / 2142;
     }
 
     .cover-phone:hover {
@@ -284,26 +319,28 @@
     }
 
     .btn-blue:hover {
-      background: var(--black);
+      background: var(--cyan);
+      color: #0B0D12;
     }
 
     .btn-outline {
-      background: rgba(255, 255, 255, 0.9);
+      background: var(--bg);
       color: var(--ink);
       border: 1.5px solid var(--ink);
     }
 
     .btn-outline:hover {
       background: var(--ink);
-      color: #FFFFFF;
+      color: var(--bg);
     }
 
     /* Shared White Plates */
     .plate {
-      background: var(--white);
+      background: var(--bg);
       color: var(--ink);
       padding: 112px 40px;
       border-bottom: 1px solid var(--line);
+      transition: background 280ms var(--ease);
     }
 
     .plate-paper {
@@ -323,7 +360,7 @@
       letter-spacing: -0.05em;
       text-transform: uppercase;
       margin-bottom: 24px;
-      color: var(--black);
+      color: var(--ink-strong);
     }
 
     .poster-h2.zh {
@@ -367,7 +404,7 @@
     }
 
     .big-stats strong span {
-      color: var(--blue);
+      color: var(--accent-text);
       font-size: 0.56em;
       vertical-align: top;
     }
@@ -440,7 +477,7 @@
 
     .p2-btn.active {
       background: var(--cyan);
-      color: var(--black);
+      color: #0B0D12;
       padding-left: 18px;
       padding-right: 18px;
       border-bottom-color: var(--cyan);
@@ -521,7 +558,7 @@
 
     .shot .phone img {
       border-radius: 20px;
-      aspect-ratio: 1060 / 2262;
+      aspect-ratio: 1060 / 2142;
     }
 
     .shot:hover .phone {
@@ -542,7 +579,7 @@
       font-family: var(--font-mono);
       font-style: normal;
       font-size: 11px;
-      color: var(--blue);
+      color: var(--accent-text);
     }
 
     /* PLATE 04 — Swiss Spec Poster (9 Sources) */
@@ -560,7 +597,7 @@
       font-weight: 900;
       line-height: 0.78;
       letter-spacing: -0.06em;
-      color: var(--blue);
+      color: var(--accent-text);
     }
 
     .spec-grid {
@@ -597,7 +634,7 @@
       font-weight: 700;
       padding: 2px 7px;
       background: var(--cyan);
-      color: var(--black);
+      color: #0B0D12;
       letter-spacing: 0.04em;
     }
 
@@ -610,7 +647,7 @@
     .spec-cell code {
       font-family: var(--font-mono);
       font-size: 12px;
-      background: #fff;
+      background: var(--code-bg);
       border: 1px solid var(--line);
       padding: 1px 5px;
       border-radius: 4px;
@@ -620,7 +657,7 @@
     .relay-bar {
       margin-top: 32px;
       padding: 20px 24px;
-      background: var(--white);
+      background: var(--bg);
       border: 1.5px solid var(--ink);
       border-radius: 14px;
       display: flex;
@@ -634,17 +671,18 @@
 
     .relay-bar code {
       font-family: var(--font-mono);
-      color: var(--blue);
+      color: var(--accent-text);
       font-weight: 700;
       font-size: 13.5px;
     }
 
-    /* PLATE 05 — Pure White Closing Poster */
+    /* PLATE 05 — Closing Poster */
     .plate-close {
-      background: var(--white);
+      background: var(--bg);
       color: var(--ink);
       padding: 128px 40px 64px;
       text-align: center;
+      transition: background 280ms var(--ease);
     }
 
     .close-icon {
@@ -663,12 +701,12 @@
       line-height: 0.88;
       letter-spacing: -0.055em;
       text-transform: uppercase;
-      color: var(--black);
+      color: var(--ink-strong);
       margin-bottom: 32px;
     }
 
     .close-title span {
-      color: var(--blue);
+      color: var(--accent-text);
     }
 
     .close-ctas {
@@ -693,7 +731,7 @@
     }
 
     footer a {
-      color: var(--blue);
+      color: var(--accent-text);
     }
 
     /* Reveal */
@@ -713,7 +751,7 @@
       position: fixed;
       inset: 0;
       z-index: 100;
-      background: rgba(255, 255, 255, 0.92);
+      background: var(--lb-bg);
       backdrop-filter: blur(18px);
       display: none;
       align-items: center;
@@ -776,6 +814,7 @@
       <a href="#plate-02">交互</a>
       <a href="#plate-03">截图</a>
       <a href="#plate-04">音源</a>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换黑白模式">深色</button>
       <a class="dl" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载 v1.0.6</a>
     </nav>
   </header>
@@ -882,7 +921,7 @@
           </div>
 
           <div class="p2-stage">
-            <div class="phone" style="width:min(300px,76vw);aspect-ratio:1060/2262;">
+            <div class="phone" style="width:min(300px,76vw);aspect-ratio:1060/2142;">
               <div class="p2-screen">
                 <img src="./screenshots/03-now-playing.png" class="active" data-idx="0" alt="正在播放" />
                 <img src="./screenshots/01-home.png" data-idx="1" alt="主界面" />
@@ -901,7 +940,7 @@
       <div class="plate-inner">
         <div class="plate-meta">
           <span>PLATE 03 / CONTACT SHEET</span>
-          <span>ANDROID 14 · 1060 × 2262</span>
+          <span>ANDROID 14 · 1060 × 2142</span>
         </div>
 
         <div class="sheet-head">
@@ -1013,6 +1052,35 @@
   </div>
 
   <script>
+    const html = document.documentElement;
+    const toggleBtn = document.getElementById('themeToggle');
+    const shotImgs = Array.from(document.querySelectorAll('img[src*="./screenshots/"]'));
+
+    function applyTheme(mode) {
+      const isDark = mode === 'dark';
+      html.setAttribute('data-theme', mode);
+      toggleBtn.textContent = isDark ? '浅色' : '深色';
+      shotImgs.forEach((img) => {
+        const base = img.dataset.base || img.getAttribute('src').replace('./screenshots/dark/', './screenshots/');
+        img.dataset.base = base;
+        img.src = isDark ? base.replace('./screenshots/', './screenshots/dark/') : base;
+      });
+      document.querySelectorAll('.shot').forEach((card) => {
+        const base = card.dataset.base || card.dataset.src.replace('./screenshots/dark/', './screenshots/');
+        card.dataset.base = base;
+        card.dataset.src = isDark ? base.replace('./screenshots/', './screenshots/dark/') : base;
+      });
+      try { localStorage.setItem('ultrapod-theme', mode); } catch (_) {}
+    }
+
+    let savedTheme = 'light';
+    try { savedTheme = localStorage.getItem('ultrapod-theme') || 'light'; } catch (_) {}
+    applyTheme(savedTheme);
+
+    toggleBtn.addEventListener('click', () => {
+      applyTheme(html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    });
+
     const buttons = Array.from(document.querySelectorAll('.p2-btn'));
     const screens = Array.from(document.querySelectorAll('.p2-screen img'));
     buttons.forEach((btn) => {
