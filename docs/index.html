@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UltraPod-Lite · 复古 Click Wheel 跨端随身听</title>
+  <meta name="description" content="一款融合经典 Click Wheel 盲操交互与液态光学玻璃美学的跨端复古随身听，支持 9 大音源隔离管理、3D Album Flow 与封面流体取色。" />
+  <link rel="icon" type="image/png" href="./assets/ultrapod-icon.png" />
+  <style>
+    :root {
+      --bg: #08090c;
+      --bg-elev: rgba(255, 255, 255, 0.045);
+      --bg-elev-hover: rgba(255, 255, 255, 0.075);
+      --border: rgba(255, 255, 255, 0.1);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text: #f3f4f6;
+      --text-muted: #9ca3af;
+      --accent: #ff5630;
+      --accent-soft: rgba(255, 86, 48, 0.14);
+      --radius: 18px;
+      --radius-sm: 12px;
+      --max: 1120px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background:
+        radial-gradient(900px 520px at 15% -5%, rgba(255, 86, 48, 0.16), transparent 60%),
+        radial-gradient(800px 460px at 88% 8%, rgba(56, 189, 248, 0.11), transparent 60%),
+        radial-gradient(700px 500px at 50% 95%, rgba(168, 85, 247, 0.09), transparent 65%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 0 22px;
+    }
+
+    /* Top Nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: rgba(8, 9, 12, 0.72);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 20px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: var(--text);
+      cursor: pointer;
+      transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .btn:hover {
+      transform: translateY(-1px);
+      background: var(--bg-elev-hover);
+      border-color: var(--border-strong);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: transparent;
+      color: #fff;
+      box-shadow: 0 8px 28px rgba(255, 86, 48, 0.28);
+    }
+
+    .btn-primary:hover {
+      background: #ff6947;
+      border-color: transparent;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 84px 0 60px;
+      text-align: center;
+    }
+
+    .hero-icon {
+      width: 96px;
+      height: 96px;
+      border-radius: 24px;
+      margin: 0 auto 24px;
+      display: block;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.1);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      color: #ffd3c8;
+      background: var(--accent-soft);
+      border: 1px solid rgba(255, 86, 48, 0.3);
+      margin-bottom: 18px;
+    }
+
+    .hero h1 {
+      font-size: clamp(34px, 5.2vw, 56px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.12;
+      margin-bottom: 16px;
+    }
+
+    .hero p {
+      max-width: 640px;
+      margin: 0 auto 30px;
+      color: var(--text-muted);
+      font-size: 16.5px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    /* Sections */
+    section {
+      padding: 64px 0;
+    }
+
+    .section-head {
+      text-align: center;
+      margin-bottom: 36px;
+    }
+
+    .section-head h2 {
+      font-size: clamp(24px, 3.2vw, 34px);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+
+    .section-head p {
+      color: var(--text-muted);
+      font-size: 15px;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    /* Screenshots Gallery */
+    .shots-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 18px;
+    }
+
+    .shot-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+      cursor: zoom-in;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .shot-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-strong);
+    }
+
+    .shot-media {
+      position: relative;
+      background: #0d1016;
+      aspect-ratio: 430 / 932;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .shot-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .shot-fallback {
+      display: none;
+      padding: 20px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    .shot-card.missing {
+      cursor: default;
+    }
+
+    .shot-card.missing img {
+      display: none;
+    }
+
+    .shot-card.missing .shot-fallback {
+      display: block;
+    }
+
+    .shot-meta {
+      padding: 12px 14px 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .shot-meta strong {
+      display: block;
+      font-size: 14px;
+      margin-bottom: 2px;
+    }
+
+    .shot-meta span {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .shots-note {
+      margin-top: 18px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    /* Feature Grid */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .card-icon {
+      font-size: 22px;
+      margin-bottom: 10px;
+      display: inline-block;
+    }
+
+    .card h3 {
+      font-size: 16.5px;
+      margin-bottom: 8px;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    /* Sources Tabs */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 22px;
+    }
+
+    .tab-btn {
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .tab-btn.active {
+      background: var(--accent-soft);
+      border-color: rgba(255, 86, 48, 0.45);
+      color: #ffd3c8;
+      font-weight: 600;
+    }
+
+    .source-panel {
+      display: none;
+      max-width: 820px;
+      margin: 0 auto;
+    }
+
+    .source-panel.active {
+      display: block;
+    }
+
+    .source-panel ol,
+    .source-panel ul {
+      padding-left: 20px;
+      margin-top: 10px;
+      color: var(--text-muted);
+      font-size: 14.5px;
+    }
+
+    .source-panel li {
+      margin-bottom: 6px;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.8px;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 2px 6px;
+      border-radius: 6px;
+      color: #f9fafb;
+    }
+
+    pre {
+      margin-top: 12px;
+      padding: 14px 16px;
+      border-radius: var(--radius-sm);
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-size: 13px;
+    }
+
+    pre code {
+      background: none;
+      padding: 0;
+    }
+
+    /* Download cards */
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+
+    .dl-tag {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(0, 0, 0, 0.88);
+      backdrop-filter: blur(10px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+
+    .lightbox.open {
+      display: flex;
+    }
+
+    .lightbox img {
+      max-height: 90vh;
+      max-width: 92vw;
+      border-radius: 16px;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    footer {
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 32px 0 48px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    footer a {
+      color: var(--text);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    @media (max-width: 680px) {
+      .nav-links {
+        display: none;
+      }
+      .hero {
+        padding: 56px 0 42px;
+      }
+      section {
+        padding: 46px 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <img src="./assets/ultrapod-icon.png" alt="UltraPod-Lite Logo" />
+        <span>UltraPod-Lite</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#screenshots">真实截图</a>
+        <a href="#features">核心亮点</a>
+        <a href="#sources">播放源指南</a>
+        <a href="#download">下载安装</a>
+        <a href="https://github.com/yanjikang/UltraPod-Lite" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <img class="hero-icon" src="./assets/ultrapod-icon.png" alt="UltraPod-Lite App Icon" />
+        <div class="pill">Flutter 3.x · iOS / Android / Linux / Web</div>
+        <h1>UltraPod-Lite</h1>
+        <p>一款融合经典 Click Wheel 盲操交互与液态光学玻璃美学的跨端复古随身听。做深度功能减法，剥离社交噪音与信息流，回归纯粹的听歌体验。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="./demo/">在线体验 Web 版</a>
+          <a class="btn" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">前往 Releases 下载</a>
+          <a class="btn" href="https://github.com/yanjikang/UltraPod-Lite" target="_blank" rel="noopener">查看 GitHub 源码</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <div class="container">
+        <div class="section-head">
+          <h2>真实界面截图</h2>
+          <p>由 GitHub Actions 基于真实 Flutter Web 构建并使用无头 Chromium 自动截取（430×932 @2x），点击任意图片可放大预览。</p>
+        </div>
+
+        <div class="shots-grid">
+          <figure class="shot-card" data-caption="主界面 · 经典 Click Wheel">
+            <div class="shot-media">
+              <img src="./screenshots/01-home.png" alt="UltraPod-Lite 主界面真实截图" loading="lazy" />
+              <div class="shot-fallback">待 GitHub Actions 首次运行后自动生成 <code>01-home.png</code></div>
+            </div>
+            <figcaption class="shot-meta">
+              <strong>主界面</strong>
+              <span>经典 Click Wheel 与五大入口</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card" data-caption="3D Album Flow">
+            <div class="shot-media">
+              <img src="./screenshots/02-album-flow.png" alt="UltraPod-Lite 3D Album Flow 真实截图" loading="lazy" />
+              <div class="shot-fallback">待 GitHub Actions 首次运行后自动生成 <code>02-album-flow.png</code></div>
+            </div>
+            <figcaption class="shot-meta">
+              <strong>3D Album Flow</strong>
+              <span>超大透视封面流与流体背景</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card" data-caption="正在播放 · 液态光学玻璃播放器">
+            <div class="shot-media">
+              <img src="./screenshots/03-now-playing.png" alt="UltraPod-Lite 正在播放界面真实截图" loading="lazy" />
+              <div class="shot-fallback">待 GitHub Actions 首次运行后自动生成 <code>03-now-playing.png</code></div>
+            </div>
+            <figcaption class="shot-meta">
+              <strong>正在播放</strong>
+              <span>液态玻璃控制区与封面取色</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card" data-caption="音乐子菜单">
+            <div class="shot-media">
+              <img src="./screenshots/05-music-menu.png" alt="UltraPod-Lite 音乐菜单真实截图" loading="lazy" />
+              <div class="shot-fallback">待 GitHub Actions 首次运行后自动生成 <code>05-music-menu.png</code></div>
+            </div>
+            <figcaption class="shot-meta">
+              <strong>音乐菜单</strong>
+              <span>歌单、艺术家、专辑与曲库管理</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card" data-caption="音源账号与服务器配置">
+            <div class="shot-media">
+              <img src="./screenshots/04-sources.png" alt="UltraPod-Lite 音源配置界面真实截图" loading="lazy" />
+              <div class="shot-fallback">待 GitHub Actions 首次运行后自动生成 <code>04-sources.png</code></div>
+            </div>
+            <figcaption class="shot-meta">
+              <strong>音源配置</strong>
+              <span>9 大音源独立配置与隔离管理</span>
+            </figcaption>
+          </figure>
+        </div>
+
+        <p class="shots-note">提示：在线 Web 演示版支持键盘方向键、<code>Enter</code>、<code>Esc</code>、<code>Space</code> 操作 Click Wheel。</p>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>核心亮点</h2>
+          <p>从输入总线到像素级封面取色，全部为纯粹随身听体验而设计。</p>
+        </div>
+        <div class="features-grid">
+          <div class="card">
+            <span class="card-icon">🎛️</span>
+            <h3>经典 Click Wheel 统一交互</h3>
+            <p>完整还原 <code>音乐 / Album Flow / 语音备忘录 / 正在播放 / 设置</code> 五大入口；触控转盘、键盘方向键、滚轮与 RK3566 实体电容圆环统一走 <code>PodInputBus</code>。</p>
+          </div>
+          <div class="card">
+            <span class="card-icon">🌊</span>
+            <h3>3D Album Flow 与封面流体</h3>
+            <p>支持点按两侧切换与中心 180° 翻转选曲；内置零依赖 <code>CoverFluidPalette</code> 取色引擎，实时从每张封面提取主/副/点缀三色驱动流体背景。</p>
+          </div>
+          <div class="card">
+            <span class="card-icon">💎</span>
+            <h3>液态光学玻璃 & 锁屏融合</h3>
+            <p>支持动态封面、LRC 同步歌词、0.1x–2.0x 无级倍速与每 3 秒节流断点续播；原生对接 iOS / Android 锁屏、灵动岛与控制中心。</p>
+          </div>
+          <div class="card">
+            <span class="card-icon">🔀</span>
+            <h3>9 大音源彻底隔离</h3>
+            <p>本地无损、Navidrome/OpenSubsonic、网易云音乐、QQ 音乐、Apple Music、Spotify、Internet Archive、Jamendo、SoundCloud 各自独立维护曲库、队列与进度。</p>
+          </div>
+          <div class="card">
+            <span class="card-icon">🎨</span>
+            <h3>皮肤引擎 & 跟随系统外观</h3>
+            <p>预装「曜石黑」「经典白」，支持跟随系统深浅色外观实时切换，并支持导入自定义 <code>.upskin</code> ZIP 皮肤包。</p>
+          </div>
+          <div class="card">
+            <span class="card-icon">📦</span>
+            <h3>桌面 iOS 自签安装器</h3>
+            <p>配套 Tauri 2 + Rust 安装器（<code>installer/</code>），免费个人 Apple ID 3 步自签安装 <code>.ipa</code>，常驻系统托盘执行 7 天到期自动续签。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sources">
+      <div class="container">
+        <div class="section-head">
+          <h2>播放源使用指南</h2>
+          <p>通用配置入口：<code>设置</code> → <code>音源账号与服务器配置</code></p>
+        </div>
+
+        <div class="tabs" role="tablist">
+          <button class="tab-btn active" data-tab="local">本地文件</button>
+          <button class="tab-btn" data-tab="subsonic">Navidrome / OpenSubsonic</button>
+          <button class="tab-btn" data-tab="cn">网易云 / QQ 音乐</button>
+          <button class="tab-btn" data-tab="apple">Apple Music</button>
+          <button class="tab-btn" data-tab="spotify">Spotify</button>
+          <button class="tab-btn" data-tab="open">开放曲库</button>
+        </div>
+
+        <div class="card source-panel active" data-panel="local">
+          <h3>本地无损文件（Local）</h3>
+          <ol>
+            <li>切换到「本地」音源后，进入 <code>音乐</code> → <code>曲库管理</code>。</li>
+            <li>选择 <strong>+ 扫描音乐文件夹</strong> 批量索引整个目录，或 <strong>+ 导入本地音频文件</strong> 添加单曲。</li>
+            <li>支持 <code>FLAC / MP3 / M4A / WAV</code> 等格式，索引写入本地 SQLite，可随时 <code>清空本地索引缓存</code>。</li>
+          </ol>
+        </div>
+
+        <div class="card source-panel" data-panel="subsonic">
+          <h3>Navidrome / OpenSubsonic</h3>
+          <ol>
+            <li>进入 <code>设置</code> → <code>音源账号与服务器配置</code> → <code>Navidrome / OpenSubsonic</code>。</li>
+            <li>填写服务器地址（如 <code>https://music.example.com</code> 或 <code>192.168.1.10:4533</code>）、用户名与密码（本地仅保存加盐 MD5 Token，不存明文）。</li>
+            <li>点击 <strong>连通性测试 (Ping)</strong> 确认正常后，点击 <strong>立即同步远程曲库</strong>，支持无损离线缓存。</li>
+          </ol>
+        </div>
+
+        <div class="card source-panel" data-panel="cn">
+          <h3>网易云音乐 & QQ 音乐（直连 / 中继）</h3>
+          <ul>
+            <li><strong>连接模式</strong>：留空或填 <code>direct</code> 即为手机端纯 Dart 直连（默认免电脑）。</li>
+            <li><strong>自托管中继（可选）</strong>：在电脑/服务器运行中继后，将地址填入 <code>连接模式 / 中继地址</code>：
+              <pre><code>cd relay
+node server.js   # 默认 http://127.0.0.1:30087（支持 HOST / PORT 环境变量）</code></pre>
+            </li>
+            <li><strong>网易云登录</strong>：支持短信验证码、手机号+密码，或最稳定的 <strong>导入 MUSIC_U / Cookie 登录</strong>。</li>
+            <li><strong>QQ 音乐登录</strong>：使用 <strong>导入 Cookie 登录</strong>，粘贴浏览器登录后的完整 Cookie 字符串。</li>
+            <li>完成后点击 <strong>同步个人歌单与曲库</strong>，自动切换至对应音源。</li>
+          </ul>
+        </div>
+
+        <div class="card source-panel" data-panel="apple">
+          <h3>Apple Music（MusicKit）</h3>
+          <ul>
+            <li><strong>iOS</strong>：无需填写 Developer Token，直接点击 <strong>授权连接 Apple Music</strong> 并同步资料库。</li>
+            <li><strong>Android / REST API</strong>：先在 <strong>Developer Token (Android/API)</strong> 填入 JWT Token 后再授权同步。</li>
+            <li><strong>Linux</strong>：运行在 AirPlay 2 接收模式（仅接收端）。</li>
+            <li>受 DRM 限制，不支持倍速播放与离线导出。</li>
+          </ul>
+        </div>
+
+        <div class="card source-panel" data-panel="spotify">
+          <h3>Spotify（OAuth 2.0 PKCE + App Remote）</h3>
+          <ol>
+            <li>在 Spotify Developer Dashboard 创建应用，Redirect URI 设为 <code>ultrapod://spotify-callback</code>。</li>
+            <li>在 App 内填写 <strong>Client ID 配置</strong> 与 <strong>Redirect URI 回调地址</strong>。</li>
+            <li>点击 <strong>OAuth 2.0 (PKCE) 授权登录</strong>（桌面端或未自动跳回时可使用 <strong>粘贴 OAuth 回调链接</strong>）。</li>
+            <li>点击 <strong>同步歌单、收藏与专辑</strong>；需要控播可点击 <strong>连接本机 SpotifyAppRemote</strong>。</li>
+          </ol>
+        </div>
+
+        <div class="card source-panel" data-panel="open">
+          <h3>开放曲库（Internet Archive / Jamendo / SoundCloud）</h3>
+          <ul>
+            <li><strong>Internet Archive（免 Key）</strong>：直接点击 <strong>一键加载热门公开档案</strong> 或按关键词检索（如 <code>jazz</code>、<code>ambient</code>、<code>classical</code>）。</li>
+            <li><strong>Jamendo</strong>：填写 <code>developer.jamendo.com</code> 的 Client ID 后点击 <strong>同步独立曲库与电台流</strong>。</li>
+            <li><strong>SoundCloud</strong>：填写公开流 Client ID 后使用 <strong>检索 SoundCloud 公开曲目</strong> 或 <strong>一键加载推荐公开流</strong>。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="download">
+      <div class="container">
+        <div class="section-head">
+          <h2>下载与部署</h2>
+          <p>预编译安装包与 SHA-256 校验文件均发布于 GitHub Releases。</p>
+        </div>
+        <div class="dl-grid">
+          <div class="card">
+            <span class="dl-tag">Android 7.0+</span>
+            <h3>UltraPod-Lite APK</h3>
+            <p>下载 <code>UltraPod-Lite-android.apk</code> 直接安装使用，支持后台音频与系统通知栏封面控制。</p>
+            <p style="margin-top:14px;"><a class="btn" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载 Android 版</a></p>
+          </div>
+          <div class="card">
+            <span class="dl-tag">iOS 免越狱</span>
+            <h3>Unsigned IPA + 自签安装器</h3>
+            <p>下载 <code>UltraPod-Lite-unsigned.ipa</code>，配合仓库内 <code>installer/</code>（或 AltStore / SideStore）即可用免费 Apple ID 安装。</p>
+            <p style="margin-top:14px;"><a class="btn" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载 iOS 版</a></p>
+          </div>
+          <div class="card">
+            <span class="dl-tag">在线体验</span>
+            <h3>Flutter Web 演示版</h3>
+            <p>无需安装，直接在浏览器体验真实的 UltraPod-Lite Click Wheel 与 3D Album Flow 交互界面。</p>
+            <p style="margin-top:14px;"><a class="btn btn-primary" href="./demo/">启动 Web 演示</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="lightbox" id="lightbox" aria-hidden="true">
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <footer>
+    <div class="container">
+      <p>UltraPod-Lite 基于 <a href="https://github.com/yanjikang/UltraPod-Lite/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> 开源 · 第三方音乐平台接口仅限个人学习与自用</p>
+    </div>
+  </footer>
+
+  <script>
+    // Screenshot fallback handling
+    document.querySelectorAll('.shot-card').forEach((card) => {
+      const img = card.querySelector('img');
+      img.addEventListener('error', () => card.classList.add('missing'));
+      card.addEventListener('click', () => {
+        if (card.classList.contains('missing')) return;
+        const lb = document.getElementById('lightbox');
+        const lbImg = document.getElementById('lightbox-img');
+        lbImg.src = img.src;
+        lbImg.alt = card.dataset.caption || img.alt;
+        lb.classList.add('open');
+        lb.setAttribute('aria-hidden', 'false');
+      });
+    });
+
+    document.getElementById('lightbox').addEventListener('click', (e) => {
+      e.currentTarget.classList.remove('open');
+      e.currentTarget.setAttribute('aria-hidden', 'true');
+    });
+
+    // Source tabs
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const panels = document.querySelectorAll('.source-panel');
+    tabBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        tabBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        panels.forEach((p) => p.classList.toggle('active', p.dataset.panel === target));
+      });
+    });
+  </script>
+</body>
+</html>

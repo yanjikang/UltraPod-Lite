@@ -19,6 +19,8 @@
 
 <p>
   <a href="#-核心亮点">核心亮点</a> •
+  <a href="#-真实界面预览">真实截图</a> •
+  <a href="https://yanjikang.github.io/UltraPod-Lite/" target="_blank">在线演示</a> •
   <a href="#-系统架构">系统架构</a> •
   <a href="#-多音源与平台能力矩阵">多音源矩阵</a> •
   <a href="#-播放源使用指南">播放源指南</a> •
@@ -28,6 +30,16 @@
 </p>
 
 </div>
+
+---
+
+## 📸 真实界面预览
+
+> 完整演示网站与在线 Web 版体验：**[https://yanjikang.github.io/UltraPod-Lite/](https://yanjikang.github.io/UltraPod-Lite/)**（由 [pages-and-screenshots.yml](./.github/workflows/pages-and-screenshots.yml) 基于真实 Flutter Web 自动构建、截取并部署）
+
+| 主界面（Click Wheel） | 3D Album Flow | 正在播放 | 音乐菜单 | 音源配置 |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="./docs/screenshots/01-home.png" alt="主界面" width="180" /> | <img src="./docs/screenshots/02-album-flow.png" alt="3D Album Flow" width="180" /> | <img src="./docs/screenshots/03-now-playing.png" alt="正在播放" width="180" /> | <img src="./docs/screenshots/05-music-menu.png" alt="音乐菜单" width="180" /> | <img src="./docs/screenshots/04-sources.png" alt="音源配置" width="180" /> |
 
 ---
 

@@ -1,0 +1,112 @@
+name: Demo Site & Real Screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - 'docs/index.html'
+      - 'docs/scripts/capture_screenshots.mjs'
+      - '.github/workflows/pages-and-screenshots.yml'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-and-screenshots
+  cancel-in-progress: false
+
+jobs:
+  build-capture-deploy:
+    name: Build Flutter Web, Capture Real Screenshots & Deploy Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Build Flutter Web demo
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build web --release --base-href "/UltraPod-Lite/demo/"
+
+      - name: Install CJK fonts for crisp Chinese screenshots
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Playwright Chromium
+        run: |
+          npm --prefix /tmp/pw install --no-save playwright
+          /tmp/pw/node_modules/.bin/playwright install chromium
+          /tmp/pw/node_modules/.bin/playwright install-deps chromium
+
+      - name: Capture real Flutter Web screenshots
+        env:
+          NODE_PATH: /tmp/pw/node_modules
+          DEMO_URL: http://127.0.0.1:8787/UltraPod-Lite/demo/
+          OUT_DIR: docs/screenshots
+        run: |
+          rm -rf /tmp/serve
+          mkdir -p /tmp/serve/UltraPod-Lite
+          ln -s "$PWD/app/build/web" /tmp/serve/UltraPod-Lite/demo
+          python3 -m http.server 8787 --bind 127.0.0.1 --directory /tmp/serve &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/UltraPod-Lite/demo/ >/dev/null; then break; fi
+            sleep 0.5
+          done
+          node docs/scripts/capture_screenshots.mjs
+
+      - name: Commit updated screenshots back to repo
+        run: |
+          git add docs/screenshots/*.png
+          if git diff --cached --quiet; then
+            echo "Screenshots unchanged, skipping commit."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "chore(docs): update real Flutter Web screenshots [skip ci]"
+            git push origin HEAD:main
+          fi
+
+      - name: Stage demo site with live Flutter Web app
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          cp -r docs/* _site/
+          cp docs/.nojekyll _site/.nojekyll
+          rm -rf _site/scripts _site/demo
+          cp -r app/build/web _site/demo
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
