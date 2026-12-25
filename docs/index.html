@@ -3,23 +3,25 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>UltraPod-Lite · 复古 Click Wheel 跨端随身听</title>
+  <title>UltraPod-Lite · 液态玻璃复古随身听</title>
   <meta name="description" content="一款融合经典 Click Wheel 盲操交互与液态光学玻璃美学的跨端复古随身听，支持 9 大音源隔离管理、3D Album Flow 与封面流体取色。" />
   <link rel="icon" type="image/png" href="./assets/ultrapod-icon.png" />
   <style>
     :root {
-      --bg: #08090c;
-      --bg-elev: rgba(255, 255, 255, 0.045);
-      --bg-elev-hover: rgba(255, 255, 255, 0.075);
-      --border: rgba(255, 255, 255, 0.1);
-      --border-strong: rgba(255, 255, 255, 0.18);
-      --text: #f3f4f6;
-      --text-muted: #9ca3af;
+      --bg: #05060a;
+      --orb-1: #ff5630;
+      --orb-2: #38bdf8;
+      --orb-3: #a855f7;
+      --orb-4: #fb7185;
       --accent: #ff5630;
-      --accent-soft: rgba(255, 86, 48, 0.14);
-      --radius: 18px;
-      --radius-sm: 12px;
-      --max: 1120px;
+      --glass: rgba(255, 255, 255, 0.055);
+      --glass-hover: rgba(255, 255, 255, 0.09);
+      --border: rgba(255, 255, 255, 0.12);
+      --border-hi: rgba(255, 255, 255, 0.24);
+      --text: #f5f7fb;
+      --muted: #a1a9b8;
+      --radius: 22px;
+      --max: 1160px;
     }
 
     * {
@@ -34,15 +36,103 @@
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-      background:
-        radial-gradient(900px 520px at 15% -5%, rgba(255, 86, 48, 0.16), transparent 60%),
-        radial-gradient(800px 460px at 88% 8%, rgba(56, 189, 248, 0.11), transparent 60%),
-        radial-gradient(700px 500px at 50% 95%, rgba(168, 85, 247, 0.09), transparent 65%),
-        var(--bg);
+      background: var(--bg);
       color: var(--text);
       line-height: 1.65;
       min-height: 100vh;
+      overflow-x: hidden;
       -webkit-font-smoothing: antialiased;
+    }
+
+    /* Animated Fluid Mesh Gradient Backdrop */
+    .fluid-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      overflow: hidden;
+      background: var(--bg);
+      pointer-events: none;
+    }
+
+    .fluid-orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(110px);
+      opacity: 0.42;
+      will-change: transform, background-color;
+      transition: background-color 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .orb-1 {
+      width: 62vw;
+      height: 62vw;
+      max-width: 780px;
+      max-height: 780px;
+      top: -18%;
+      left: -12%;
+      background: var(--orb-1);
+      animation: drift1 18s ease-in-out infinite alternate;
+    }
+
+    .orb-2 {
+      width: 56vw;
+      height: 56vw;
+      max-width: 700px;
+      max-height: 700px;
+      top: 10%;
+      right: -14%;
+      background: var(--orb-2);
+      animation: drift2 22s ease-in-out infinite alternate;
+    }
+
+    .orb-3 {
+      width: 54vw;
+      height: 54vw;
+      max-width: 680px;
+      max-height: 680px;
+      bottom: -22%;
+      left: 18%;
+      background: var(--orb-3);
+      animation: drift3 20s ease-in-out infinite alternate;
+    }
+
+    .orb-4 {
+      width: 40vw;
+      height: 40vw;
+      max-width: 520px;
+      max-height: 520px;
+      bottom: 8%;
+      right: 12%;
+      background: var(--orb-4);
+      opacity: 0.24;
+      animation: drift4 16s ease-in-out infinite alternate;
+    }
+
+    .grain {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      opacity: 0.04;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.8) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    @keyframes drift1 {
+      from { transform: translate3d(0, 0, 0) scale(1); }
+      to { transform: translate3d(90px, 60px, 0) scale(1.16); }
+    }
+    @keyframes drift2 {
+      from { transform: translate3d(0, 0, 0) scale(1.06); }
+      to { transform: translate3d(-80px, 95px, 0) scale(0.92); }
+    }
+    @keyframes drift3 {
+      from { transform: translate3d(0, 0, 0) scale(0.95); }
+      to { transform: translate3d(70px, -85px, 0) scale(1.14); }
+    }
+    @keyframes drift4 {
+      from { transform: translate3d(0, 0, 0) scale(1); }
+      to { transform: translate3d(-65px, -50px, 0) scale(1.2); }
     }
 
     a {
@@ -54,26 +144,32 @@
       width: 100%;
       max-width: var(--max);
       margin: 0 auto;
-      padding: 0 22px;
+      padding: 0 24px;
     }
 
-    /* Top Nav */
+    /* Sticky Liquid Glass Navbar */
     header {
       position: sticky;
-      top: 0;
+      top: 14px;
       z-index: 40;
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      background: rgba(8, 9, 12, 0.72);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      padding: 0 18px;
     }
 
     .nav {
+      max-width: var(--max);
+      margin: 0 auto;
+      height: 60px;
+      padding: 0 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      height: 64px;
       gap: 16px;
+      border-radius: 999px;
+      background: rgba(12, 14, 22, 0.56);
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
     }
 
     .brand {
@@ -81,7 +177,7 @@
       align-items: center;
       gap: 10px;
       font-weight: 700;
-      font-size: 16px;
+      font-size: 15.5px;
       letter-spacing: -0.02em;
     }
 
@@ -89,158 +185,341 @@
       width: 30px;
       height: 30px;
       border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
     }
 
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 20px;
-      font-size: 14px;
-      color: var(--text-muted);
+      gap: 22px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .nav-links a {
+      transition: color 0.18s ease;
     }
 
     .nav-links a:hover {
       color: var(--text);
     }
 
+    /* Buttons */
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      padding: 11px 20px;
+      padding: 12px 22px;
       border-radius: 999px;
       font-size: 14px;
       font-weight: 600;
       border: 1px solid var(--border);
-      background: var(--bg-elev);
+      background: var(--glass);
       color: var(--text);
       cursor: pointer;
-      transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease, border-color 0.2s ease, box-shadow 0.25s ease;
     }
 
     .btn:hover {
-      transform: translateY(-1px);
-      background: var(--bg-elev-hover);
-      border-color: var(--border-strong);
+      transform: translateY(-2px) scale(1.02);
+      background: var(--glass-hover);
+      border-color: var(--border-hi);
     }
 
     .btn-primary {
-      background: var(--accent);
-      border-color: transparent;
+      background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #ffffff 30%));
+      border-color: rgba(255, 255, 255, 0.25);
       color: #fff;
-      box-shadow: 0 8px 28px rgba(255, 86, 48, 0.28);
+      box-shadow: 0 10px 32px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
     }
 
     .btn-primary:hover {
-      background: #ff6947;
-      border-color: transparent;
+      filter: brightness(1.08);
     }
 
-    /* Hero */
+    /* Split Hero with Interactive Phone Stage */
     .hero {
-      padding: 84px 0 60px;
-      text-align: center;
+      padding: 72px 0 56px;
     }
 
-    .hero-icon {
-      width: 96px;
-      height: 96px;
-      border-radius: 24px;
-      margin: 0 auto 24px;
-      display: block;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.1);
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.12fr 0.88fr;
+      align-items: center;
+      gap: 44px;
+    }
+
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
     }
 
     .pill {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 5px 14px;
+      padding: 6px 14px;
       border-radius: 999px;
       font-size: 12.5px;
-      color: #ffd3c8;
-      background: var(--accent-soft);
-      border: 1px solid rgba(255, 86, 48, 0.3);
-      margin-bottom: 18px;
+      font-weight: 500;
+      color: #fff;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(10px);
+    }
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #4ade80;
+      box-shadow: 0 0 10px #4ade80;
+      animation: pulseDot 2s ease-in-out infinite;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.4); opacity: 0.55; }
     }
 
     .hero h1 {
-      font-size: clamp(34px, 5.2vw, 56px);
+      font-size: clamp(38px, 5.4vw, 62px);
       font-weight: 800;
-      letter-spacing: -0.03em;
-      line-height: 1.12;
-      margin-bottom: 16px;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      margin-bottom: 18px;
+      background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.72) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
     }
 
-    .hero p {
-      max-width: 640px;
-      margin: 0 auto 30px;
-      color: var(--text-muted);
+    .hero-desc {
+      max-width: 540px;
+      color: rgba(245, 247, 251, 0.78);
       font-size: 16.5px;
+      margin-bottom: 28px;
     }
 
     .hero-actions {
       display: flex;
       flex-wrap: wrap;
-      justify-content: center;
       gap: 12px;
+      margin-bottom: 30px;
+    }
+
+    /* Fluid Palette Switcher (demonstrates CoverFluidPalette) */
+    .ambiance-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(12, 14, 22, 0.45);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+    }
+
+    .ambiance-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+
+    .swatch {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s ease;
+    }
+
+    .swatch:hover {
+      transform: scale(1.18);
+    }
+
+    .swatch.active {
+      border-color: #fff;
+      transform: scale(1.15);
+      box-shadow: 0 0 14px rgba(255, 255, 255, 0.45);
+    }
+
+    /* Breathing Audio Visualizer Bar */
+    .eq-strip {
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      height: 22px;
+      margin-left: 8px;
+      padding-left: 12px;
+      border-left: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .eq-bar {
+      width: 3px;
+      border-radius: 3px;
+      background: linear-gradient(180deg, #fff, var(--accent));
+      animation: eqBounce 1.15s ease-in-out infinite alternate;
+    }
+
+    .eq-bar:nth-child(1) { height: 35%; animation-delay: 0.05s; }
+    .eq-bar:nth-child(2) { height: 90%; animation-delay: 0.2s; }
+    .eq-bar:nth-child(3) { height: 55%; animation-delay: 0.35s; }
+    .eq-bar:nth-child(4) { height: 100%; animation-delay: 0.12s; }
+    .eq-bar:nth-child(5) { height: 48%; animation-delay: 0.42s; }
+    .eq-bar:nth-child(6) { height: 78%; animation-delay: 0.28s; }
+
+    @keyframes eqBounce {
+      0% { transform: scaleY(0.28); opacity: 0.65; }
+      100% { transform: scaleY(1); opacity: 1; }
+    }
+
+    /* Interactive 3D Phone Mockup Stage */
+    .stage {
+      perspective: 1400px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .phone-frame {
+      position: relative;
+      width: min(300px, 80vw);
+      aspect-ratio: 1080 / 2400;
+      padding: 10px;
+      border-radius: 42px;
+      background: linear-gradient(145deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.06) 45%, rgba(0, 0, 0, 0.45));
+      box-shadow:
+        0 38px 90px rgba(0, 0, 0, 0.65),
+        0 0 60px color-mix(in srgb, var(--accent) 26%, transparent),
+        inset 0 1px 1px rgba(255, 255, 255, 0.45);
+      transform-style: preserve-3d;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.8s ease;
+    }
+
+    .phone-screen {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 34px;
+      overflow: hidden;
+      background: #08090d;
+    }
+
+    .phone-screen img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transform: scale(1.03);
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .phone-screen img.active {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .phone-gloss {
+      position: absolute;
+      inset: 0;
+      border-radius: 34px;
+      pointer-events: none;
+      background: linear-gradient(125deg, rgba(255, 255, 255, 0.16) 0%, transparent 32%, transparent 72%, rgba(255, 255, 255, 0.06) 100%);
+    }
+
+    .stage-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .stage-pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--muted);
+      background: rgba(12, 14, 22, 0.5);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: all 0.2s ease;
+    }
+
+    .stage-pill:hover {
+      color: #fff;
+      border-color: var(--border-hi);
+    }
+
+    .stage-pill.active {
+      color: #fff;
+      background: color-mix(in srgb, var(--accent) 28%, rgba(255, 255, 255, 0.08));
+      border-color: color-mix(in srgb, var(--accent) 70%, #fff 30%);
     }
 
     /* Sections */
     section {
-      padding: 64px 0;
+      padding: 72px 0;
     }
 
     .section-head {
       text-align: center;
-      margin-bottom: 36px;
+      margin-bottom: 42px;
     }
 
     .section-head h2 {
-      font-size: clamp(24px, 3.2vw, 34px);
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      margin-bottom: 8px;
+      font-size: clamp(26px, 3.6vw, 38px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin-bottom: 10px;
     }
 
     .section-head p {
-      color: var(--text-muted);
-      font-size: 15px;
-      max-width: 600px;
+      color: var(--muted);
+      font-size: 15.5px;
+      max-width: 620px;
       margin: 0 auto;
     }
 
-    /* Screenshots Gallery */
+    /* Real Screenshots Strip */
     .shots-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
       gap: 18px;
     }
 
     .shot-card {
-      background: var(--bg-elev);
+      background: var(--glass);
       border: 1px solid var(--border);
-      border-radius: var(--radius);
+      border-radius: 24px;
       overflow: hidden;
-      transition: transform 0.2s ease, border-color 0.2s ease;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
       cursor: zoom-in;
-      display: flex;
-      flex-direction: column;
+      transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s ease, box-shadow 0.32s ease;
     }
 
     .shot-card:hover {
-      transform: translateY(-4px);
-      border-color: var(--border-strong);
+      transform: translateY(-8px) scale(1.015);
+      border-color: var(--border-hi);
+      box-shadow: 0 26px 64px rgba(0, 0, 0, 0.5), 0 0 36px color-mix(in srgb, var(--accent) 18%, transparent);
     }
 
     .shot-media {
-      position: relative;
-      background: #0d1016;
       aspect-ratio: 1080 / 2400;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      background: #0a0c12;
       overflow: hidden;
     }
 
@@ -249,31 +528,16 @@
       height: 100%;
       object-fit: cover;
       display: block;
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .shot-fallback {
-      display: none;
-      padding: 20px;
-      text-align: center;
-      color: var(--text-muted);
-      font-size: 13px;
-    }
-
-    .shot-card.missing {
-      cursor: default;
-    }
-
-    .shot-card.missing img {
-      display: none;
-    }
-
-    .shot-card.missing .shot-fallback {
-      display: block;
+    .shot-card:hover .shot-media img {
+      transform: scale(1.03);
     }
 
     .shot-meta {
-      padding: 12px 14px 14px;
-      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      padding: 13px 16px 15px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
     }
 
     .shot-meta strong {
@@ -284,47 +548,55 @@
 
     .shot-meta span {
       font-size: 12.5px;
-      color: var(--text-muted);
+      color: var(--muted);
     }
 
-    .shots-note {
-      margin-top: 18px;
-      text-align: center;
-      font-size: 13px;
-      color: var(--text-muted);
-    }
-
-    /* Feature Grid */
+    /* Feature Glass Cards */
     .features-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 18px;
     }
 
     .card {
-      background: var(--bg-elev);
+      background: var(--glass);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 22px;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      padding: 24px;
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .card:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-hi);
+      background: var(--glass-hover);
     }
 
     .card-icon {
-      font-size: 22px;
-      margin-bottom: 10px;
-      display: inline-block;
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      margin-bottom: 14px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
     }
 
     .card h3 {
-      font-size: 16.5px;
+      font-size: 17px;
       margin-bottom: 8px;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.015em;
     }
 
     .card p {
       font-size: 14px;
-      color: var(--text-muted);
+      color: var(--muted);
     }
 
     /* Sources Tabs */
@@ -333,67 +605,74 @@
       flex-wrap: wrap;
       justify-content: center;
       gap: 8px;
-      margin-bottom: 22px;
+      margin-bottom: 24px;
     }
 
     .tab-btn {
-      padding: 8px 16px;
+      padding: 9px 17px;
       border-radius: 999px;
       font-size: 13.5px;
-      background: var(--bg-elev);
+      background: var(--glass);
       border: 1px solid var(--border);
-      color: var(--text-muted);
+      color: var(--muted);
       cursor: pointer;
-      transition: all 0.15s ease;
+      backdrop-filter: blur(12px);
+      transition: all 0.2s ease;
     }
 
     .tab-btn:hover {
-      color: var(--text);
-      border-color: var(--border-strong);
+      color: #fff;
+      border-color: var(--border-hi);
     }
 
     .tab-btn.active {
-      background: var(--accent-soft);
-      border-color: rgba(255, 86, 48, 0.45);
-      color: #ffd3c8;
+      background: color-mix(in srgb, var(--accent) 26%, rgba(255, 255, 255, 0.08));
+      border-color: color-mix(in srgb, var(--accent) 68%, #fff 32%);
+      color: #fff;
       font-weight: 600;
     }
 
     .source-panel {
       display: none;
-      max-width: 820px;
+      max-width: 840px;
       margin: 0 auto;
     }
 
     .source-panel.active {
       display: block;
+      animation: panelFade 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes panelFade {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
     }
 
     .source-panel ol,
     .source-panel ul {
       padding-left: 20px;
-      margin-top: 10px;
-      color: var(--text-muted);
+      margin-top: 12px;
+      color: rgba(245, 247, 251, 0.78);
       font-size: 14.5px;
     }
 
     .source-panel li {
-      margin-bottom: 6px;
+      margin-bottom: 7px;
     }
 
     code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 12.8px;
-      background: rgba(255, 255, 255, 0.08);
+      font-size: 12.6px;
+      background: rgba(255, 255, 255, 0.1);
       padding: 2px 6px;
       border-radius: 6px;
-      color: #f9fafb;
+      color: #fff;
     }
 
     pre {
       margin-top: 12px;
       padding: 14px 16px;
-      border-radius: var(--radius-sm);
+      border-radius: 14px;
       background: rgba(0, 0, 0, 0.45);
       border: 1px solid var(--border);
       overflow-x: auto;
@@ -409,18 +688,30 @@
     .dl-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 16px;
+      gap: 18px;
     }
 
     .dl-tag {
       display: inline-block;
       font-size: 11.5px;
       font-weight: 600;
-      padding: 3px 9px;
+      padding: 4px 10px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.08);
-      color: var(--text);
-      margin-bottom: 10px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      margin-bottom: 12px;
+    }
+
+    /* Scroll reveal */
+    .reveal {
+      opacity: 0;
+      transform: translateY(22px);
+      transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
     }
 
     /* Lightbox */
@@ -428,8 +719,8 @@
       position: fixed;
       inset: 0;
       z-index: 100;
-      background: rgba(0, 0, 0, 0.88);
-      backdrop-filter: blur(10px);
+      background: rgba(5, 6, 10, 0.88);
+      backdrop-filter: blur(18px);
       display: none;
       align-items: center;
       justify-content: center;
@@ -444,82 +735,134 @@
     .lightbox img {
       max-height: 90vh;
       max-width: 92vw;
-      border-radius: 16px;
-      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 26px;
+      box-shadow: 0 32px 90px rgba(0, 0, 0, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.2);
     }
 
     footer {
       border-top: 1px solid rgba(255, 255, 255, 0.08);
-      padding: 32px 0 48px;
+      padding: 36px 0 54px;
       text-align: center;
-      color: var(--text-muted);
+      color: var(--muted);
       font-size: 13px;
     }
 
     footer a {
-      color: var(--text);
+      color: #fff;
       text-decoration: underline;
       text-underline-offset: 3px;
     }
 
-    @media (max-width: 680px) {
+    @media (max-width: 880px) {
+      .hero-grid {
+        grid-template-columns: 1fr;
+        text-align: center;
+      }
+      .hero-desc {
+        margin-left: auto;
+        margin-right: auto;
+      }
+      .hero-actions,
+      .badge-row {
+        justify-content: center;
+      }
       .nav-links {
         display: none;
-      }
-      .hero {
-        padding: 56px 0 42px;
-      }
-      section {
-        padding: 46px 0;
       }
     }
   </style>
 </head>
 <body>
+  <div class="fluid-bg" aria-hidden="true">
+    <div class="fluid-orb orb-1"></div>
+    <div class="fluid-orb orb-2"></div>
+    <div class="fluid-orb orb-3"></div>
+    <div class="fluid-orb orb-4"></div>
+  </div>
+  <div class="grain" aria-hidden="true"></div>
+
   <header>
-    <div class="container nav">
+    <nav class="nav">
       <a class="brand" href="#">
         <img src="./assets/ultrapod-icon.png" alt="UltraPod-Lite Logo" />
         <span>UltraPod-Lite</span>
       </a>
-      <nav class="nav-links">
+      <div class="nav-links">
         <a href="#screenshots">真实截图</a>
-        <a href="#features">核心亮点</a>
+        <a href="#features">动态体验</a>
         <a href="#sources">播放源指南</a>
         <a href="#download">下载安装</a>
         <a href="https://github.com/yanjikang/UltraPod-Lite" target="_blank" rel="noopener">GitHub</a>
-      </nav>
-    </div>
+      </div>
+    </nav>
   </header>
 
   <main>
     <section class="hero">
-      <div class="container">
-        <img class="hero-icon" src="./assets/ultrapod-icon.png" alt="UltraPod-Lite App Icon" />
-        <div class="pill">Flutter 3.x · iOS / Android / Linux / Web</div>
-        <h1>UltraPod-Lite</h1>
-        <p>一款融合经典 Click Wheel 盲操交互与液态光学玻璃美学的跨端复古随身听。做深度功能减法，剥离社交噪音与信息流，回归纯粹的听歌体验。</p>
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="./demo/">在线体验 Web 版</a>
-          <a class="btn" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">前往 Releases 下载</a>
-          <a class="btn" href="https://github.com/yanjikang/UltraPod-Lite" target="_blank" rel="noopener">查看 GitHub 源码</a>
+      <div class="container hero-grid">
+        <div>
+          <div class="badge-row">
+            <span class="pill"><span class="live-dot"></span>v1.0.6 已发布</span>
+            <span class="pill">Flutter 3.x · iOS / Android / Linux / Web</span>
+          </div>
+          <h1>为好好听歌而生，<br />会呼吸的复古随身听。</h1>
+          <p class="hero-desc">融合经典 Click Wheel 物理阻尼盲操、3D Album Flow 透视封面流与液态光学玻璃美学。剥离社交噪音与信息流，让每张封面和每首歌都能沉浸发光。</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="./demo/">在线体验 Web 版</a>
+            <a class="btn" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载安装包</a>
+            <a class="btn" href="https://github.com/yanjikang/UltraPod-Lite" target="_blank" rel="noopener">GitHub 源码</a>
+          </div>
+          <div class="ambiance-bar" role="group" aria-label="切换流体氛围色">
+            <span class="ambiance-label">流体氛围色</span>
+            <button class="swatch active" data-theme="obsidian" style="background: linear-gradient(135deg,#ff5630,#38bdf8);" title="曜石珊瑚"></button>
+            <button class="swatch" data-theme="midnight" style="background: linear-gradient(135deg,#38bdf8,#6366f1);" title="午夜极光"></button>
+            <button class="swatch" data-theme="emerald" style="background: linear-gradient(135deg,#10b981,#06b6d4);" title="翡翠深林"></button>
+            <button class="swatch" data-theme="amber" style="background: linear-gradient(135deg,#f59e0b,#ef4444);" title="黑胶琥珀"></button>
+            <div class="eq-strip" aria-hidden="true">
+              <div class="eq-bar"></div>
+              <div class="eq-bar"></div>
+              <div class="eq-bar"></div>
+              <div class="eq-bar"></div>
+              <div class="eq-bar"></div>
+              <div class="eq-bar"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stage">
+          <div class="phone-frame" id="phoneFrame">
+            <div class="phone-screen">
+              <img src="./screenshots/03-now-playing.png" class="active" data-idx="0" alt="正在播放" />
+              <img src="./screenshots/02-album-flow.png" data-idx="1" alt="3D Album Flow" />
+              <img src="./screenshots/01-home.png" data-idx="2" alt="主界面" />
+              <img src="./screenshots/05-music-menu.png" data-idx="3" alt="音乐菜单" />
+              <img src="./screenshots/04-sources.png" data-idx="4" alt="音源配置" />
+              <div class="phone-gloss"></div>
+            </div>
+          </div>
+          <div class="stage-pills" id="stagePills">
+            <button class="stage-pill active" data-idx="0" data-theme="midnight">正在播放</button>
+            <button class="stage-pill" data-idx="1" data-theme="obsidian">Album Flow</button>
+            <button class="stage-pill" data-idx="2" data-theme="amber">主界面</button>
+            <button class="stage-pill" data-idx="3" data-theme="obsidian">音乐菜单</button>
+            <button class="stage-pill" data-idx="4" data-theme="emerald">音源配置</button>
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="screenshots">
+    <section id="screenshots" class="reveal">
       <div class="container">
         <div class="section-head">
-          <h2>真实界面截图</h2>
-          <p>由本机 Android 14 模拟器运行真实 Release APK 截取（1080×2400），点击任意图片可放大预览。</p>
+          <h2>真实 Android 运行截图</h2>
+          <p>来自本机 Android 14 模拟器（1080×2400）运行的真实 Release APK，点击任意卡片放大预览。</p>
         </div>
 
         <div class="shots-grid">
           <figure class="shot-card" data-caption="主界面 · 经典 Click Wheel">
             <div class="shot-media">
               <img src="./screenshots/01-home.png" alt="UltraPod-Lite 主界面真实截图" loading="lazy" />
-              <div class="shot-fallback">待 GitHub Actions 首次运行后自动生成 <code>01-home.png</code></div>
             </div>
             <figcaption class="shot-meta">
               <strong>主界面</strong>
@@ -530,29 +873,26 @@
           <figure class="shot-card" data-caption="3D Album Flow">
             <div class="shot-media">
               <img src="./screenshots/02-album-flow.png" alt="UltraPod-Lite 3D Album Flow 真实截图" loading="lazy" />
-              <div class="shot-fallback">待 GitHub Actions 首次运行后自动生成 <code>02-album-flow.png</code></div>
             </div>
             <figcaption class="shot-meta">
               <strong>3D Album Flow</strong>
-              <span>超大透视封面流与流体背景</span>
+              <span>超大透视封面流与翻转选曲</span>
             </figcaption>
           </figure>
 
-          <figure class="shot-card" data-caption="正在播放 · 液态光学玻璃播放器">
+          <figure class="shot-card" data-caption="正在播放 · 液态玻璃与波形">
             <div class="shot-media">
               <img src="./screenshots/03-now-playing.png" alt="UltraPod-Lite 正在播放界面真实截图" loading="lazy" />
-              <div class="shot-fallback">待 GitHub Actions 首次运行后自动生成 <code>03-now-playing.png</code></div>
             </div>
             <figcaption class="shot-meta">
               <strong>正在播放</strong>
-              <span>液态玻璃控制区与封面取色</span>
+              <span>流体氛围底色与波形进度条</span>
             </figcaption>
           </figure>
 
-          <figure class="shot-card" data-caption="音乐子菜单">
+          <figure class="shot-card" data-caption="音乐菜单">
             <div class="shot-media">
               <img src="./screenshots/05-music-menu.png" alt="UltraPod-Lite 音乐菜单真实截图" loading="lazy" />
-              <div class="shot-fallback">待 GitHub Actions 首次运行后自动生成 <code>05-music-menu.png</code></div>
             </div>
             <figcaption class="shot-meta">
               <strong>音乐菜单</strong>
@@ -563,7 +903,6 @@
           <figure class="shot-card" data-caption="音源账号与服务器配置">
             <div class="shot-media">
               <img src="./screenshots/04-sources.png" alt="UltraPod-Lite 音源配置界面真实截图" loading="lazy" />
-              <div class="shot-fallback">待 GitHub Actions 首次运行后自动生成 <code>04-sources.png</code></div>
             </div>
             <figcaption class="shot-meta">
               <strong>音源配置</strong>
@@ -571,53 +910,51 @@
             </figcaption>
           </figure>
         </div>
-
-        <p class="shots-note">提示：在线 Web 演示版支持键盘方向键、<code>Enter</code>、<code>Esc</code>、<code>Space</code> 操作 Click Wheel。</p>
       </div>
     </section>
 
-    <section id="features">
+    <section id="features" class="reveal">
       <div class="container">
         <div class="section-head">
-          <h2>核心亮点</h2>
-          <p>从输入总线到像素级封面取色，全部为纯粹随身听体验而设计。</p>
+          <h2>动态视觉与听歌体验</h2>
+          <p>每一个像素、每一次转盘阻尼与每一次切歌转场，都围绕沉浸式听歌打磨。</p>
         </div>
         <div class="features-grid">
           <div class="card">
-            <span class="card-icon">🎛️</span>
-            <h3>经典 Click Wheel 统一交互</h3>
-            <p>完整还原 <code>音乐 / Album Flow / 语音备忘录 / 正在播放 / 设置</code> 五大入口；触控转盘、键盘方向键、滚轮与 RK3566 实体电容圆环统一走 <code>PodInputBus</code>。</p>
-          </div>
-          <div class="card">
             <span class="card-icon">🌊</span>
-            <h3>3D Album Flow 与封面流体</h3>
-            <p>支持点按两侧切换与中心 180° 翻转选曲；内置零依赖 <code>CoverFluidPalette</code> 取色引擎，实时从每张封面提取主/副/点缀三色驱动流体背景。</p>
+            <h3>封面流体取色 Mesh 背景</h3>
+            <p>内置零依赖 <code>CoverFluidPalette</code> 像素聚类引擎，从每张真实封面提取主/副/点缀三色，驱动三层缓慢呼吸交融的有机流体色场。</p>
           </div>
           <div class="card">
             <span class="card-icon">💎</span>
-            <h3>液态光学玻璃 & 锁屏融合</h3>
-            <p>支持动态封面、LRC 同步歌词、0.1x–2.0x 无级倍速与每 3 秒节流断点续播；原生对接 iOS / Android 锁屏、灵动岛与控制中心。</p>
+            <h3>光学染色玻璃舱播放器</h3>
+            <p><code>LiquidGlassMiniPlayer</code> 结合 <code>BackdropFilter</code> 与精密曲面边缘高光，随当前专辑色温透光，搭配 <code>AcousticPulseDial</code> 声波播停拨钮。</p>
+          </div>
+          <div class="card">
+            <span class="card-icon">🎛️</span>
+            <h3>拟物物理 Click Wheel</h3>
+            <p>支持极坐标角速度加速（慢调 18° / 快甩 11°）、松手机械惯性尾滑、跟手光晕、3D 翘板按压倾斜与线性马达清脆震动反馈。</p>
+          </div>
+          <div class="card">
+            <span class="card-icon">💿</span>
+            <h3>3D Album Flow 与镜面微倒影</h3>
+            <p>超大透视专辑封面流配柔和镜面反射，点按两侧平滑聚焦、点按中心 180° 翻转选曲，支持快捷检索与实时背景混色过渡。</p>
           </div>
           <div class="card">
             <span class="card-icon">🔀</span>
             <h3>9 大音源彻底隔离</h3>
-            <p>本地无损、Navidrome/OpenSubsonic、网易云音乐、QQ 音乐、Apple Music、Spotify、Internet Archive、Jamendo、SoundCloud 各自独立维护曲库、队列与进度。</p>
+            <p>本地无损、Navidrome/OpenSubsonic、网易云、QQ 音乐、Apple Music、Spotify、Internet Archive、Jamendo、SoundCloud 各自独立管理曲库与进度。</p>
           </div>
           <div class="card">
             <span class="card-icon">🎨</span>
-            <h3>皮肤引擎 & 跟随系统外观</h3>
-            <p>预装「曜石黑」「经典白」，支持跟随系统深浅色外观实时切换，并支持导入自定义 <code>.upskin</code> ZIP 皮肤包。</p>
-          </div>
-          <div class="card">
-            <span class="card-icon">📦</span>
-            <h3>桌面 iOS 自签安装器</h3>
-            <p>配套 Tauri 2 + Rust 安装器（<code>installer/</code>），免费个人 Apple ID 3 步自签安装 <code>.ipa</code>，常驻系统托盘执行 7 天到期自动续签。</p>
+            <h3>皮肤引擎 & 桌面自签安装器</h3>
+            <p>内置「曜石黑」「经典白」并支持跟随系统深浅色与 <code>.upskin</code> 皮肤包；配套 Tauri 2 + Rust 安装器实现免费 Apple ID 自签与 7 天续签。</p>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="sources">
+    <section id="sources" class="reveal">
       <div class="container">
         <div class="section-head">
           <h2>播放源使用指南</h2>
@@ -696,30 +1033,30 @@ node server.js   # 默认 http://127.0.0.1:30087（支持 HOST / PORT 环境变�
       </div>
     </section>
 
-    <section id="download">
+    <section id="download" class="reveal">
       <div class="container">
         <div class="section-head">
-          <h2>下载与部署</h2>
+          <h2>下载与体验</h2>
           <p>预编译安装包与 SHA-256 校验文件均发布于 GitHub Releases。</p>
         </div>
         <div class="dl-grid">
           <div class="card">
             <span class="dl-tag">Android 7.0+</span>
             <h3>UltraPod-Lite APK</h3>
-            <p>下载 <code>UltraPod-Lite-android.apk</code> 直接安装使用，支持后台音频与系统通知栏封面控制。</p>
-            <p style="margin-top:14px;"><a class="btn" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载 Android 版</a></p>
+            <p>下载 <code>UltraPod-Lite-android.apk</code> 直接安装，支持后台音频与系统通知栏封面控制。</p>
+            <p style="margin-top:16px;"><a class="btn" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载 Android 版</a></p>
           </div>
           <div class="card">
             <span class="dl-tag">iOS 免越狱</span>
             <h3>Unsigned IPA + 自签安装器</h3>
-            <p>下载 <code>UltraPod-Lite-unsigned.ipa</code>，配合仓库内 <code>installer/</code>（或 AltStore / SideStore）即可用免费 Apple ID 安装。</p>
-            <p style="margin-top:14px;"><a class="btn" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载 iOS 版</a></p>
+            <p>下载 <code>UltraPod-Lite-unsigned.ipa</code>，配合仓库内 <code>installer/</code>（或 AltStore / SideStore）用免费 Apple ID 安装。</p>
+            <p style="margin-top:16px;"><a class="btn" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载 iOS 版</a></p>
           </div>
           <div class="card">
             <span class="dl-tag">在线体验</span>
             <h3>Flutter Web 演示版</h3>
-            <p>无需安装，直接在浏览器体验真实的 UltraPod-Lite Click Wheel 与 3D Album Flow 交互界面。</p>
-            <p style="margin-top:14px;"><a class="btn btn-primary" href="./demo/">启动 Web 演示</a></p>
+            <p>无需安装，直接在浏览器体验真实的 Click Wheel 与 3D Album Flow 交互界面。</p>
+            <p style="margin-top:16px;"><a class="btn btn-primary" href="./demo/">启动 Web 演示</a></p>
           </div>
         </div>
       </div>
@@ -737,27 +1074,85 @@ node server.js   # 默认 http://127.0.0.1:30087（支持 HOST / PORT 环境变�
   </footer>
 
   <script>
-    // Screenshot fallback handling
+    const THEMES = {
+      obsidian: { o1: '#ff5630', o2: '#38bdf8', o3: '#a855f7', o4: '#fb7185', ac: '#ff5630' },
+      midnight: { o1: '#0284c7', o2: '#4f46e5', o3: '#0ea5e9', o4: '#8b5cf6', ac: '#38bdf8' },
+      emerald:  { o1: '#10b981', o2: '#06b6d4', o3: '#14b8a6', o4: '#3b82f6', ac: '#10b981' },
+      amber:    { o1: '#f59e0b', o2: '#ef4444', o3: '#ea580c', o4: '#f97316', ac: '#f59e0b' },
+    };
+
+    function applyTheme(name) {
+      const t = THEMES[name];
+      if (!t) return;
+      const r = document.documentElement.style;
+      r.setProperty('--orb-1', t.o1);
+      r.setProperty('--orb-2', t.o2);
+      r.setProperty('--orb-3', t.o3);
+      r.setProperty('--orb-4', t.o4);
+      r.setProperty('--accent', t.ac);
+      document.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('active', s.dataset.theme === name));
+    }
+
+    document.querySelectorAll('.swatch').forEach((s) => {
+      s.addEventListener('click', () => applyTheme(s.dataset.theme));
+    });
+
+    // Interactive Phone Stage switcher + auto cycle
+    const stageImgs = Array.from(document.querySelectorAll('.phone-screen img'));
+    const stagePills = Array.from(document.querySelectorAll('.stage-pill'));
+    let stageIdx = 0;
+
+    function showStage(idx, syncTheme = true) {
+      stageIdx = idx;
+      stageImgs.forEach((im) => im.classList.toggle('active', Number(im.dataset.idx) === idx));
+      stagePills.forEach((p) => {
+        const active = Number(p.dataset.idx) === idx;
+        p.classList.toggle('active', active);
+        if (active && syncTheme && p.dataset.theme) applyTheme(p.dataset.theme);
+      });
+    }
+
+    let autoTimer = setInterval(() => showStage((stageIdx + 1) % stageImgs.length, true), 4800);
+    stagePills.forEach((p) => {
+      p.addEventListener('click', () => {
+        clearInterval(autoTimer);
+        showStage(Number(p.dataset.idx), true);
+        autoTimer = setInterval(() => showStage((stageIdx + 1) % stageImgs.length, true), 6500);
+      });
+    });
+
+    // 3D Tilt Parallax on Hero Phone
+    const phone = document.getElementById('phoneFrame');
+    if (phone && window.matchMedia('(pointer: fine)').matches) {
+      phone.addEventListener('mousemove', (e) => {
+        const rect = phone.getBoundingClientRect();
+        const x = (e.clientX - rect.left) / rect.width - 0.5;
+        const y = (e.clientY - rect.top) / rect.height - 0.5;
+        phone.style.transform = `rotateY(${x * 16}deg) rotateX(${-y * 12}deg) translateZ(12px)`;
+      });
+      phone.addEventListener('mouseleave', () => {
+        phone.style.transform = 'rotateY(0deg) rotateX(0deg) translateZ(0)';
+      });
+    }
+
+    // Lightbox
+    const lb = document.getElementById('lightbox');
+    const lbImg = document.getElementById('lightbox-img');
     document.querySelectorAll('.shot-card').forEach((card) => {
-      const img = card.querySelector('img');
-      img.addEventListener('error', () => card.classList.add('missing'));
       card.addEventListener('click', () => {
-        if (card.classList.contains('missing')) return;
-        const lb = document.getElementById('lightbox');
-        const lbImg = document.getElementById('lightbox-img');
+        const img = card.querySelector('img');
         lbImg.src = img.src;
         lbImg.alt = card.dataset.caption || img.alt;
         lb.classList.add('open');
         lb.setAttribute('aria-hidden', 'false');
       });
     });
-
-    document.getElementById('lightbox').addEventListener('click', (e) => {
-      e.currentTarget.classList.remove('open');
-      e.currentTarget.setAttribute('aria-hidden', 'true');
+    lb.addEventListener('click', () => {
+      lb.classList.remove('open');
+      lb.setAttribute('aria-hidden', 'true');
     });
 
-    // Source tabs
+    // Source Tabs
     const tabBtns = document.querySelectorAll('.tab-btn');
     const panels = document.querySelectorAll('.source-panel');
     tabBtns.forEach((btn) => {
@@ -767,6 +1162,17 @@ node server.js   # 默认 http://127.0.0.1:30087（支持 HOST / PORT 环境变�
         panels.forEach((p) => p.classList.toggle('active', p.dataset.panel === target));
       });
     });
+
+    // Scroll Reveal
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    document.querySelectorAll('.reveal').forEach((el) => observer.observe(el));
   </script>
 </body>
 </html>
