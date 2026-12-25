@@ -35,7 +35,7 @@
 
 ## 📸 真实界面预览
 
-> 完整演示网站与在线 Web 版体验：**[https://yanjikang.github.io/UltraPod-Lite/](https://yanjikang.github.io/UltraPod-Lite/)**（由 [pages-and-screenshots.yml](./.github/workflows/pages-and-screenshots.yml) 基于真实 Flutter Web 自动构建、截取并部署）
+> 完整演示网站与在线 Web 版体验：**[https://yanjikang.github.io/UltraPod-Lite/](https://yanjikang.github.io/UltraPod-Lite/)**（以下为 Android 14 模拟器运行真实 Release APK 截取）
 
 | 主界面（Click Wheel） | 3D Album Flow | 正在播放 | 音乐菜单 | 音源配置 |
 | :---: | :---: | :---: | :---: | :---: |
