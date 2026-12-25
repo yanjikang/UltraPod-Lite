@@ -8,11 +8,12 @@
   <link rel="icon" type="image/png" href="./assets/ultrapod-icon.png" />
   <style>
     :root {
-      --black: #07080C;
+      --black: #0B0D12;
       --white: #FFFFFF;
-      --paper: #F2F4F7;
+      --paper: #F4F6F9;
       --ink: #0B0D12;
-      --muted: #5C6370;
+      --muted: #5A6270;
+      --line: rgba(11, 13, 18, 0.12);
       --cyan: #00E5FF;
       --blue: #0047FF;
       --font-display: "Arial Black", "Helvetica Neue", "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -29,13 +30,13 @@
 
     html {
       scroll-behavior: smooth;
-      background: var(--black);
+      background: var(--white);
     }
 
     body {
       font-family: var(--font-sans);
       color: var(--ink);
-      background: var(--black);
+      background: var(--white);
       line-height: 1.5;
       overflow-x: hidden;
       -webkit-font-smoothing: antialiased;
@@ -46,7 +47,7 @@
       text-decoration: none;
     }
 
-    /* Minimal floating poster header */
+    /* Clean light floating poster header */
     header {
       position: fixed;
       top: 0;
@@ -67,13 +68,14 @@
       gap: 9px;
       padding: 8px 14px;
       border-radius: 999px;
-      background: rgba(7, 8, 12, 0.72);
+      background: rgba(255, 255, 255, 0.84);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      color: #fff;
+      border: 1px solid rgba(11, 13, 18, 0.1);
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.06);
+      color: var(--ink);
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 700;
       letter-spacing: -0.01em;
     }
 
@@ -90,10 +92,11 @@
       gap: 4px;
       padding: 5px;
       border-radius: 999px;
-      background: rgba(7, 8, 12, 0.72);
+      background: rgba(255, 255, 255, 0.84);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(11, 13, 18, 0.1);
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.06);
     }
 
     .nav-group a {
@@ -101,33 +104,35 @@
       border-radius: 999px;
       font-size: 12.5px;
       font-weight: 500;
-      color: rgba(255, 255, 255, 0.78);
+      color: var(--muted);
       transition: background 180ms var(--ease), color 180ms var(--ease);
     }
 
     .nav-group a:hover {
-      background: rgba(255, 255, 255, 0.12);
-      color: #fff;
+      background: rgba(11, 13, 18, 0.06);
+      color: var(--ink);
     }
 
     .nav-group a.dl {
-      background: var(--cyan);
-      color: var(--black);
-      font-weight: 700;
+      background: var(--blue);
+      color: #fff;
+      font-weight: 600;
     }
 
     .nav-group a.dl:hover {
-      background: #fff;
+      background: var(--cyan);
+      color: var(--black);
     }
 
-    /* Shared poster phone hardware frame */
+    /* Hardware phone frame tuned for white studio ground */
     .phone {
       position: relative;
-      background: linear-gradient(155deg, #43454d 0%, #16171c 38%, #090a0e 100%);
+      background: linear-gradient(155deg, #3b3d44 0%, #15161a 40%, #090a0d 100%);
       border-radius: 42px;
       padding: 9px;
       box-shadow:
-        0 42px 90px -20px rgba(0, 0, 0, 0.55),
+        0 38px 76px -20px rgba(0, 20, 60, 0.24),
+        0 14px 28px -12px rgba(0, 71, 255, 0.14),
         inset 0 1px 0 rgba(255, 255, 255, 0.34),
         inset 0 0 0 1px rgba(255, 255, 255, 0.08);
       transition: transform 500ms var(--ease);
@@ -150,32 +155,35 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      color: var(--muted);
+      padding-bottom: 16px;
+      border-bottom: 1.5px solid var(--ink);
+      margin-bottom: 52px;
     }
 
-    /* COVER POSTER (100vh) */
+    /* COVER POSTER — Pure White Gallery Ground + Fluorescent Blue Arch */
     .poster-cover {
       position: relative;
       min-height: 100vh;
-      background: var(--black);
-      color: #fff;
+      background: var(--white);
+      color: var(--ink);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 88px 40px 44px;
+      padding: 88px 40px 48px;
       overflow: hidden;
+      border-bottom: 1px solid var(--line);
     }
 
-    /* Crisp geometric fluorescent blue poster plane */
     .cover-plane {
       position: absolute;
       left: 50%;
       bottom: -8%;
-      width: min(620px, 92vw);
-      height: 76%;
+      width: min(600px, 90vw);
+      height: 74%;
       transform: translateX(-50%);
-      background: linear-gradient(180deg, var(--cyan) 0%, #00B8FF 58%, var(--blue) 100%);
+      background: linear-gradient(180deg, var(--cyan) 0%, #33EAFF 52%, rgba(0, 71, 255, 0.88) 100%);
       border-radius: 300px 300px 0 0;
-      opacity: 0.96;
       z-index: 0;
       pointer-events: none;
     }
@@ -189,8 +197,9 @@
     }
 
     .cover-meta {
-      color: rgba(255, 255, 255, 0.62);
-      margin-bottom: 18px;
+      border-bottom: 0;
+      padding-bottom: 0;
+      margin-bottom: 16px;
     }
 
     .cover-title {
@@ -201,12 +210,12 @@
       letter-spacing: -0.055em;
       text-align: center;
       text-transform: uppercase;
-      color: #FFFFFF;
+      color: var(--black);
       user-select: none;
     }
 
     .cover-title span {
-      color: var(--cyan);
+      color: var(--blue);
     }
 
     .cover-center {
@@ -243,7 +252,7 @@
       max-width: 420px;
       font-size: 16.5px;
       line-height: 1.5;
-      color: rgba(255, 255, 255, 0.9);
+      color: var(--ink);
       font-weight: 500;
     }
 
@@ -269,40 +278,36 @@
       transform: translateY(-2px);
     }
 
-    .btn-cyan {
-      background: var(--cyan);
-      color: var(--black);
-    }
-
-    .btn-cyan:hover {
-      background: #FFFFFF;
-    }
-
-    .btn-ghost-light {
-      background: rgba(255, 255, 255, 0.12);
-      color: #FFFFFF;
-      border: 1px solid rgba(255, 255, 255, 0.28);
-      backdrop-filter: blur(12px);
-    }
-
-    .btn-ghost-light:hover {
-      background: rgba(255, 255, 255, 0.22);
-    }
-
-    .btn-dark {
-      background: var(--black);
-      color: #FFFFFF;
-    }
-
-    .btn-dark:hover {
+    .btn-blue {
       background: var(--blue);
+      color: #FFFFFF;
     }
 
-    /* PLATE 01 — Pure White Gallery Poster */
-    .plate-white {
+    .btn-blue:hover {
+      background: var(--black);
+    }
+
+    .btn-outline {
+      background: rgba(255, 255, 255, 0.9);
+      color: var(--ink);
+      border: 1.5px solid var(--ink);
+    }
+
+    .btn-outline:hover {
+      background: var(--ink);
+      color: #FFFFFF;
+    }
+
+    /* Shared White Plates */
+    .plate {
       background: var(--white);
       color: var(--ink);
       padding: 112px 40px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .plate-paper {
+      background: var(--paper);
     }
 
     .plate-inner {
@@ -310,42 +315,37 @@
       margin: 0 auto;
     }
 
-    .plate-white .plate-meta {
-      color: var(--muted);
-      padding-bottom: 18px;
-      border-bottom: 1.5px solid var(--ink);
-      margin-bottom: 56px;
-    }
-
-    .p1-grid {
-      display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
-      align-items: center;
-      gap: 64px;
-    }
-
     .poster-h2 {
       font-family: var(--font-display);
-      font-size: clamp(46px, 7.6vw, 108px);
+      font-size: clamp(44px, 7.2vw, 102px);
       font-weight: 900;
       line-height: 0.9;
       letter-spacing: -0.05em;
       text-transform: uppercase;
       margin-bottom: 24px;
+      color: var(--black);
     }
 
     .poster-h2.zh {
-      font-size: clamp(38px, 5.8vw, 76px);
+      font-size: clamp(36px, 5.4vw, 72px);
       line-height: 1.04;
       letter-spacing: -0.04em;
     }
 
     .poster-sub {
-      font-size: 18px;
+      font-size: 17.5px;
       color: var(--muted);
       max-width: 500px;
       line-height: 1.6;
       margin-bottom: 44px;
+    }
+
+    /* PLATE 01 — Click Wheel */
+    .p1-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      align-items: center;
+      gap: 64px;
     }
 
     .big-stats {
@@ -403,20 +403,7 @@
       width: min(290px, 74vw);
     }
 
-    /* PLATE 02 — Full-Bleed Fluorescent Blue Poster (Interactive Screen Stage) */
-    .plate-cyan {
-      background: var(--cyan);
-      color: var(--black);
-      padding: 112px 40px;
-    }
-
-    .plate-cyan .plate-meta {
-      color: rgba(0, 0, 0, 0.7);
-      padding-bottom: 18px;
-      border-bottom: 1.5px solid var(--black);
-      margin-bottom: 56px;
-    }
-
+    /* PLATE 02 — White Ground Interactive Poster with Fluorescent Blue Active State */
     .p2-grid {
       display: grid;
       grid-template-columns: 1fr 0.9fr;
@@ -426,13 +413,13 @@
 
     .p2-list {
       margin-top: 28px;
-      border-top: 1.5px solid var(--black);
+      border-top: 1.5px solid var(--ink);
     }
 
     .p2-btn {
       width: 100%;
       border: 0;
-      border-bottom: 1.5px solid rgba(0, 0, 0, 0.25);
+      border-bottom: 1px solid var(--line);
       background: transparent;
       padding: 18px 8px;
       display: flex;
@@ -441,21 +428,22 @@
       gap: 16px;
       text-align: left;
       cursor: pointer;
-      color: rgba(0, 0, 0, 0.62);
+      color: var(--muted);
       font-family: var(--font-sans);
       transition: background 180ms var(--ease), color 180ms var(--ease), padding 220ms var(--ease);
     }
 
     .p2-btn:hover {
-      color: var(--black);
+      color: var(--ink);
       padding-left: 16px;
     }
 
     .p2-btn.active {
-      background: var(--black);
-      color: var(--cyan);
+      background: var(--cyan);
+      color: var(--black);
       padding-left: 18px;
       padding-right: 18px;
+      border-bottom-color: var(--cyan);
     }
 
     .p2-btn strong {
@@ -499,20 +487,7 @@
       transform: scale(1);
     }
 
-    /* PLATE 03 — Matte Black Contact Sheet Poster */
-    .plate-black {
-      background: var(--black);
-      color: #fff;
-      padding: 112px 40px;
-    }
-
-    .plate-black .plate-meta {
-      color: rgba(255, 255, 255, 0.55);
-      padding-bottom: 18px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.22);
-      margin-bottom: 56px;
-    }
-
+    /* PLATE 03 — White Contact Sheet Poster */
     .sheet-head {
       display: flex;
       flex-wrap: wrap;
@@ -525,7 +500,7 @@
     .sheet-head p {
       max-width: 340px;
       font-size: 14.5px;
-      color: rgba(255, 255, 255, 0.62);
+      color: var(--muted);
     }
 
     .sheet-row {
@@ -541,7 +516,7 @@
     .shot .phone {
       padding: 6px;
       border-radius: 26px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+      box-shadow: 0 22px 46px -18px rgba(0, 20, 60, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.26);
     }
 
     .shot .phone img {
@@ -558,31 +533,19 @@
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      font-size: 12.5px;
-      color: rgba(255, 255, 255, 0.85);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
     }
 
     .shot-cap em {
       font-family: var(--font-mono);
       font-style: normal;
       font-size: 11px;
-      color: var(--cyan);
+      color: var(--blue);
     }
 
-    /* PLATE 04 — Paper Gray Swiss Spec Poster (9 Sources) */
-    .plate-paper {
-      background: var(--paper);
-      color: var(--ink);
-      padding: 112px 40px;
-    }
-
-    .plate-paper .plate-meta {
-      color: var(--muted);
-      padding-bottom: 18px;
-      border-bottom: 1.5px solid var(--ink);
-      margin-bottom: 56px;
-    }
-
+    /* PLATE 04 — Swiss Spec Poster (9 Sources) */
     .p4-intro {
       display: grid;
       grid-template-columns: auto 1fr;
@@ -608,13 +571,13 @@
 
     .spec-cell {
       padding: 24px 24px 24px 0;
-      border-bottom: 1px solid rgba(0, 0, 0, 0.14);
+      border-bottom: 1px solid var(--line);
     }
 
     .spec-cell:nth-child(even) {
       padding-left: 28px;
       padding-right: 0;
-      border-left: 1px solid rgba(0, 0, 0, 0.14);
+      border-left: 1px solid var(--line);
     }
 
     .spec-cell h3 {
@@ -648,7 +611,7 @@
       font-family: var(--font-mono);
       font-size: 12px;
       background: #fff;
-      border: 1px solid rgba(0, 0, 0, 0.12);
+      border: 1px solid var(--line);
       padding: 1px 5px;
       border-radius: 4px;
       color: var(--ink);
@@ -657,8 +620,8 @@
     .relay-bar {
       margin-top: 32px;
       padding: 20px 24px;
-      background: var(--black);
-      color: #fff;
+      background: var(--white);
+      border: 1.5px solid var(--ink);
       border-radius: 14px;
       display: flex;
       flex-wrap: wrap;
@@ -666,18 +629,20 @@
       align-items: center;
       gap: 12px;
       font-size: 13.5px;
+      color: var(--ink);
     }
 
     .relay-bar code {
       font-family: var(--font-mono);
-      color: var(--cyan);
+      color: var(--blue);
+      font-weight: 700;
       font-size: 13.5px;
     }
 
-    /* PLATE 05 — Closing Poster */
+    /* PLATE 05 — Pure White Closing Poster */
     .plate-close {
-      background: var(--black);
-      color: #fff;
+      background: var(--white);
+      color: var(--ink);
       padding: 128px 40px 64px;
       text-align: center;
     }
@@ -688,6 +653,7 @@
       border-radius: 18px;
       margin: 0 auto 28px;
       display: block;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.14);
     }
 
     .close-title {
@@ -697,11 +663,12 @@
       line-height: 0.88;
       letter-spacing: -0.055em;
       text-transform: uppercase;
+      color: var(--black);
       margin-bottom: 32px;
     }
 
     .close-title span {
-      color: var(--cyan);
+      color: var(--blue);
     }
 
     .close-ctas {
@@ -716,17 +683,17 @@
       max-width: 1240px;
       margin: 0 auto;
       padding-top: 24px;
-      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      border-top: 1px solid var(--line);
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       gap: 12px;
       font-size: 12.5px;
-      color: rgba(255, 255, 255, 0.52);
+      color: var(--muted);
     }
 
     footer a {
-      color: var(--cyan);
+      color: var(--blue);
     }
 
     /* Reveal */
@@ -746,7 +713,7 @@
       position: fixed;
       inset: 0;
       z-index: 100;
-      background: rgba(7, 8, 12, 0.92);
+      background: rgba(255, 255, 255, 0.92);
       backdrop-filter: blur(18px);
       display: none;
       align-items: center;
@@ -763,15 +730,12 @@
       max-height: 90vh;
       max-width: 92vw;
       border-radius: 30px;
-      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.7);
+      box-shadow: 0 32px 80px rgba(0, 20, 60, 0.25);
     }
 
     @media (max-width: 940px) {
       .poster-cover,
-      .plate-white,
-      .plate-cyan,
-      .plate-black,
-      .plate-paper,
+      .plate,
       .plate-close {
         padding-left: 22px;
         padding-right: 22px;
@@ -838,14 +802,14 @@
       <div class="cover-bottom">
         <p class="cover-tagline">经典 Click Wheel 物理阻尼盲操，搭配液态光学玻璃与封面流体取色。做深度减法，回归纯粹听歌。</p>
         <div class="cover-ctas">
-          <a class="btn btn-cyan" href="./demo/">在线体验 Web 版</a>
-          <a class="btn btn-ghost-light" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载安装包</a>
+          <a class="btn btn-blue" href="./demo/">在线体验 Web 版</a>
+          <a class="btn btn-outline" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载安装包</a>
         </div>
       </div>
     </section>
 
     <!-- PLATE 01: CLICK WHEEL -->
-    <section id="plate-01" class="plate-white reveal">
+    <section id="plate-01" class="plate reveal">
       <div class="plate-inner">
         <div class="plate-meta">
           <span>PLATE 01 / CLICK WHEEL</span>
@@ -882,8 +846,8 @@
       </div>
     </section>
 
-    <!-- PLATE 02: FLUORESCENT BLUE INTERACTIVE POSTER -->
-    <section id="plate-02" class="plate-cyan reveal">
+    <!-- PLATE 02: INTERACTIVE POSTER -->
+    <section id="plate-02" class="plate plate-paper reveal">
       <div class="plate-inner">
         <div class="plate-meta">
           <span>PLATE 02 / LIQUID GLASS</span>
@@ -933,7 +897,7 @@
     </section>
 
     <!-- PLATE 03: REAL SCREENSHOTS CONTACT SHEET -->
-    <section id="plate-03" class="plate-black reveal">
+    <section id="plate-03" class="plate reveal">
       <div class="plate-inner">
         <div class="plate-meta">
           <span>PLATE 03 / CONTACT SHEET</span>
@@ -971,7 +935,7 @@
     </section>
 
     <!-- PLATE 04: 9 ISOLATED SOURCES -->
-    <section id="plate-04" class="plate-paper reveal">
+    <section id="plate-04" class="plate plate-paper reveal">
       <div class="plate-inner">
         <div class="plate-meta">
           <span>PLATE 04 / PLAYBACK SOURCES</span>
@@ -1033,9 +997,9 @@
       <img class="close-icon" src="./assets/ultrapod-icon.png" alt="UltraPod-Lite" />
       <h2 class="close-title">JUST<br />PRESS <span>PLAY.</span></h2>
       <div class="close-ctas">
-        <a class="btn btn-cyan" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载 Android / iOS</a>
-        <a class="btn btn-ghost-light" href="./demo/">启动在线 Web 版</a>
-        <a class="btn btn-ghost-light" href="https://github.com/yanjikang/UltraPod-Lite" target="_blank" rel="noopener">GitHub 源码</a>
+        <a class="btn btn-blue" href="https://github.com/yanjikang/UltraPod-Lite/releases" target="_blank" rel="noopener">下载 Android / iOS</a>
+        <a class="btn btn-outline" href="./demo/">启动在线 Web 版</a>
+        <a class="btn btn-outline" href="https://github.com/yanjikang/UltraPod-Lite" target="_blank" rel="noopener">GitHub 源码</a>
       </div>
       <footer>
         <span>UltraPod-Lite · <a href="https://github.com/yanjikang/UltraPod-Lite/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a></span>
